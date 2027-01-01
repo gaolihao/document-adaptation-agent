@@ -1,6 +1,8 @@
 # Document Adaptation Agent
 
-Give it a document and a request. It writes a version that fits the request, then checks every claim against your original, so nothing is made up.
+Give it a document and a request. It writes a version that fits the request, then checks every claim against your original, to catch anything made up.
+
+**[Open the live demo](https://document-adaptation-agent.streamlit.app/)** (free, no sign-in). If it is asleep, click the button to wake it.
 
 | Type | You give it | It writes |
 |---|---|---|

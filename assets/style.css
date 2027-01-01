@@ -5,9 +5,11 @@
 [data-testid="stMainBlockContainer"] { max-width: 1240px; padding: 0 24px 56px; }
 
 .band {
-  margin-inline: calc(50% - 50vw);
-  padding: 18px max(calc(50vw - 596px), 24px) 34px;
+  padding: 18px 0 34px;
   background: #0b1f4b;
+  /* Paint to both edges of the screen while the text stays in line with the page */
+  box-shadow: 0 0 0 100vmax #0b1f4b;
+  clip-path: inset(0 -100vmax);
   color: #fff;
 }
 .band nav { display: flex; justify-content: space-between; gap: 16px; font-size: 0.95rem; }
@@ -93,7 +95,6 @@
 
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding-inline: 16px; }
-  .band { padding-inline: 16px; }
   .paper { height: 440px; }
   .steps li { grid-template-columns: 22px minmax(0, 1fr); row-gap: 2px; }
   .steps small { grid-column: 2; }
