@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from doc_agent.doctypes import get_document_type
 from doc_agent.models import Draft, GapAnalysis, QualityReview, RequestAnalysis
@@ -16,10 +17,6 @@ from doc_agent.nodes import (
     write_draft,
 )
 from doc_agent.state import AgentState, new_agent_state
-
-
-def _message(title: str, feedback: str) -> str:
-    return f"**{title}**\n\n{feedback.strip()}"
 
 
 def _listed(items: list[str], limit: int = 8) -> str:
@@ -84,6 +81,20 @@ def _export_feedback(state: AgentState) -> str:
     return "\n".join([*lines, "- Ready as PDF, Word and plain text."])
 
 
+@dataclass(frozen=True)
+class Step:
+    """What one step did: a short note for the progress list, and the details."""
+
+    title: str
+    note: str
+    details: str
+    caught: bool = False  # the draft was sent back
+
+
+def _count(number: int, thing: str) -> str:
+    return f"{number} {thing}{'' if number == 1 else 's'}"
+
+
 class StepwiseAgent:
     """The same steps as graph.py, run one at a time so the page can show progress."""
 
@@ -94,27 +105,23 @@ class StepwiseAgent:
         self.state = new_agent_state(source_path, request, doc_type, output_path)
         self._next: str | None = "research_inputs"
 
-    def current_progress_label(self) -> str | None:
-        """What the next step does, to show while it runs."""
-        return self._titles().get(self._next)
-
-    def _titles(self) -> dict[str | None, str]:
-        doc = self.doc
+    def next_title(self) -> str | None:
+        """What the next step does, to show while it runs. None when the run is complete."""
+        doc, again = self.doc, self.state["revision_count"] > 0
         return {
-            "research_inputs": f"Reading the {doc.source_label} and the {doc.request_label}",
-            "analyze_request": "Working out what was asked for",
-            "analyze_gaps": f"Comparing it with the {doc.source_label}",
-            "write_draft": f"Writing the {doc.result_label}",
-            "review_quality": "Checking every claim",
-            "export_document": "Making the files",
-        }
+            "research_inputs": f"Read the {doc.source_label} and the {doc.request_label}",
+            "analyze_request": "Work out what was asked for",
+            "analyze_gaps": f"Compare it with the {doc.source_label}",
+            "write_draft": "Write it again" if again else f"Write the {doc.result_label}",
+            "review_quality": "Check every claim",
+            "export_document": "Make the files",
+        }.get(self._next or "")
 
-    def run_next(self) -> tuple[str | None, bool]:
-        """Run the next step. Returns (message about it, whether the run is complete)."""
-        step, title = self._next, self.current_progress_label()
-        if step is None:
-            return None, True
-
+    def run_next(self) -> Step | None:
+        """Run the next step. Returns None once the run is complete."""
+        step, title = self._next, self.next_title()
+        if step is None or title is None:
+            return None
         run: dict[str, Callable[[AgentState], dict]] = {
             "research_inputs": research_inputs,
             "analyze_request": analyze_request,
@@ -124,20 +131,35 @@ class StepwiseAgent:
             "export_document": export_document,
         }
         self.state.update(run[step](self.state))
-        state = self.state
+        state, caught = self.state, False
 
         if step == "research_inputs":
-            self._next, feedback = "analyze_request", _research_feedback(state)
+            self._next, details = "analyze_request", _research_feedback(state)
+            checks = state["evidence_notes"].count("- [")
+            missing = state["evidence_notes"].count("- [unsupported]")
+            note = f"{_count(checks, 'requirement')} looked up, {missing} not found"
         elif step == "analyze_request":
-            self._next, feedback = "analyze_gaps", _request_feedback(state["request_analysis"])
+            request = state["request_analysis"]
+            self._next, details = "analyze_gaps", _request_feedback(request)
+            note = f"{_count(len(request.must_have), 'requirement')}"
         elif step == "analyze_gaps":
-            self._next, feedback = "write_draft", _gaps_feedback(state["gap_analysis"])
+            gaps = state["gap_analysis"]
+            self._next, details = "write_draft", _gaps_feedback(gaps)
+            note = f"{gaps.match_score}% match"
         elif step == "write_draft":
-            self._next, feedback = "review_quality", _draft_feedback(state["draft"])
+            self._next, details = "review_quality", _draft_feedback(state["draft"])
+            note = f"{state['draft'].word_count()} words"
         elif step == "review_quality":
+            review = state["quality_review"]
             self._next = should_revise(state)
-            revising = self._next == "write_draft"
-            feedback = _review_feedback(state["quality_review"], revising=revising)
+            caught = self._next == "write_draft"
+            details = _review_feedback(review, revising=caught)
+            problems = _count(len(review.issues) or 1, "problem")
+            note = (
+                "Nothing made up was found"
+                if review.approved
+                else f"{problems} found, so it goes back" if caught else f"{problems} left for you to check"
+            )
         else:
-            self._next, feedback = None, _export_feedback(state)
-        return _message(title or "", feedback), False
+            self._next, details, note = None, _export_feedback(state), "PDF, Word and text"
+        return Step(title, note, details, caught)

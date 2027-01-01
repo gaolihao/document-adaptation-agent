@@ -62,11 +62,11 @@ def test_bad_job_input_stops_before_any_llm_call(resume_path, tmp_path):
 def test_streaming_matches_the_graph(use_llm, resume_path, job_text, tmp_path):
     use_llm(make_resume(skills=skills("Kubernetes")), make_resume())
     agent = StepwiseAgent(str(resume_path), job_text, "resume", str(tmp_path))
-    messages, done = [], False
-    while not done:
-        message, done = agent.run_next()
-        messages.append(message or "")
-    text = "\n".join(messages)
+    steps = []
+    while step := agent.run_next():
+        steps.append(step)
+    assert [step.title for step in steps if step.caught] == ["Check every claim"]
+    text = "\n".join(step.details for step in steps)
     assert "Found issues to fix" in text
     assert "No invented claims found" in text
     assert "of 8" in text
@@ -129,3 +129,11 @@ def test_a_model_that_skips_the_evidence_checks_is_reminded_once(monkeypatch, re
     result = research_agent.run_research_agent(str(resume_path), job_text, RESUME)
     assert lazy.calls == 2
     assert result["evidence_notes"] == "Looks good."
+
+
+def test_a_word_limit_the_model_made_up_is_ignored(use_llm, job, resume_path, job_text, tmp_path):
+    job.max_words = 77
+    use_llm()
+    result = run_agent(str(resume_path), job_text, "resume", str(tmp_path))
+    assert result["request_analysis"].max_words is None
+    assert result["unresolved_issues"] == []

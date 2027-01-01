@@ -20,6 +20,7 @@ class AgentState(TypedDict, total=False):
     request_analysis: RequestAnalysis
     gap_analysis: GapAnalysis
     draft: Draft
+    rejected_drafts: list[Draft]  # earlier drafts that were sent back
     quality_review: QualityReview
     output_path: str
     output_files: dict[str, str]
@@ -37,6 +38,7 @@ def new_agent_state(source_path: str, request: str, doc_type: str, output_path: 
         "output_path": output_path,
         "revision_count": 0,
         "messages": [],
+        "rejected_drafts": [],
         "tool_trace": [],
         "evidence_notes": "",
     }

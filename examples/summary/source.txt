@@ -1,4 +1,4 @@
-INCIDENT REPORT: CHECKOUT OUTAGE, 12 NOVEMBER 2026
+Checkout outage, 12 November 2026
 Prepared by the Platform Engineering team
 
 TIMELINE

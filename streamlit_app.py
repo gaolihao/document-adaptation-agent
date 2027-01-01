@@ -1,4 +1,4 @@
-"""Streamlit chat page for the document adaptation agent."""
+"""Streamlit page for the document adaptation agent."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ import time
 from pathlib import Path
 
 import streamlit as st
-from streamlit.elements.widgets.chat import ChatInputValue
 
 # Hosts such as Streamlit Community Cloud install requirements.txt but not this package.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from doc_agent.config import get_settings
+from doc_agent.corrections import changed_words, find_corrections
 from doc_agent.demo import demo_types, sample_paths
 from doc_agent.doctypes import DOCUMENT_TYPES, DocumentType
 from doc_agent.errors import RequestError
@@ -26,16 +26,27 @@ from doc_agent.streaming import StepwiseAgent
 
 logger = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parent
+STYLE_FILE = Path(__file__).resolve().parent / "assets" / "style.css"
 UPLOAD_ROOT = Path(tempfile.gettempdir()) / "doc_agent_uploads"
 UPLOAD_LIFETIME_SECONDS = 6 * 60 * 60
 FILE_TYPES = ["pdf", "docx", "txt", "md"]
-STYLE_FILE = ROOT / "assets" / "style.css"
+DOWNLOADS = {
+    "pdf": ("PDF", "application/pdf"),
+    "docx": ("Word", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    "txt": ("Text", "text/plain"),
+}
 
-DEMO_NOTICE = (
-    "**Demo.** The AI's answers were prepared in advance for these samples. The evidence checks, "
-    "truth checks, revisions and file exports run for real."
-)
+BAND = """
+<div class="band">
+  <nav><strong>Document Adaptation Agent</strong>
+  <a href="https://github.com/gaolihao/document-adaptation-agent" target="_blank">Code on GitHub</a></nav>
+  <h1>Tailored documents, with every claim checked</h1>
+  <p>Give the agent a document and a request. It writes a version that fits, then checks each
+  claim against your original before you get the file.</p>
+</div>
+"""
+
+# ---------- State ----------
 
 
 def _demo_mode() -> bool:
@@ -53,21 +64,25 @@ def _doc() -> DocumentType:
 def _init_session() -> None:
     defaults = {
         "doc_type": "proposal",
-        "messages": [],
         "source_path": None,
         "source_label": None,
-        "last_result": None,
-        "pending_request": None,
-        "agent_runner": None,
-        "agent_executing_step": False,
+        "request": "",
+        "runner": None,
+        "steps": [],
+        "result": None,
+        "error": None,
     }
     for key, value in defaults.items():
-        if key not in st.session_state:
-            st.session_state[key] = value
+        st.session_state.setdefault(key, value)
+    if _demo_mode() and not st.session_state.source_path:
+        _use_sample()
 
 
-def _has_source() -> bool:
-    return bool(st.session_state.source_path)
+def _use_sample() -> None:
+    source, request = sample_paths(st.session_state.doc_type)
+    st.session_state.source_path = str(source)
+    st.session_state.source_label = f"sample_{st.session_state.doc_type}.txt"
+    st.session_state.request = request.read_text(encoding="utf-8")
 
 
 def _session_dir() -> Path:
@@ -91,119 +106,26 @@ def _delete_old_uploads() -> None:
             continue
 
 
-def _start_over() -> None:
-    """Forget everything except the chosen document type."""
-    doc_type = st.session_state.doc_type
-    work_dir = st.session_state.get("work_dir")
-    if work_dir:
+def _start_over(doc_type: str | None = None) -> None:
+    """Forget everything except the document type."""
+    doc_type = doc_type or st.session_state.doc_type
+    if work_dir := st.session_state.get("work_dir"):
         shutil.rmtree(work_dir, ignore_errors=True)
     st.session_state.clear()
     st.session_state.doc_type = doc_type
 
 
-def _save_upload(uploaded_file) -> Path:
-    dest = _session_dir() / f"source{Path(uploaded_file.name).suffix.lower()}"
-    dest.write_bytes(uploaded_file.getbuffer())
-    return dest
+def _start_run() -> None:
+    st.session_state.update(steps=[], result=None, error=None)
+    st.session_state.runner = StepwiseAgent(
+        source_path=st.session_state.source_path,
+        request=st.session_state.request,
+        doc_type=st.session_state.doc_type,
+        output_path=str(_session_dir() / "output"),
+    )
 
 
-def _append(role: str, content: str) -> None:
-    st.session_state.messages.append({"role": role, "content": content})
-
-
-def _set_source(path: Path, label: str) -> None:
-    st.session_state.source_path = str(path)
-    st.session_state.source_label = label
-
-
-def _start_sample() -> None:
-    source, request = sample_paths(st.session_state.doc_type)
-    _set_source(source, f"sample_{st.session_state.doc_type}.txt")
-    _queue_run(request.read_text(encoding="utf-8"))
-
-
-def _agent_busy() -> bool:
-    return bool(st.session_state.pending_request or st.session_state.agent_runner)
-
-
-PROGRESS_MARKER = "<!--agent-progress-->"
-
-
-def _progress_html(label: str) -> str:
-    safe_label = label.rstrip(".")
-    return f"""{PROGRESS_MARKER}
-<style>
-@keyframes agentDotPulse {{
-  0%, 80%, 100% {{ opacity: 0.2; }}
-  40% {{ opacity: 1; }}
-}}
-.agent-dot {{
-  animation: agentDotPulse 1.4s infinite ease-in-out both;
-  font-weight: bold;
-}}
-.agent-dot:nth-child(2) {{ animation-delay: 0.2s; }}
-.agent-dot:nth-child(3) {{ animation-delay: 0.4s; }}
-</style>
-<p><strong>{safe_label}<span aria-hidden="true"><span class="agent-dot">.</span><span class="agent-dot">.</span><span class="agent-dot">.</span></span></strong></p>"""
-
-
-def _is_progress_message(content: str) -> bool:
-    return content.startswith(PROGRESS_MARKER)
-
-
-EVIDENCE_LINE = re.compile(r"\[(supported|partial|unsupported)\] (.+?) \(matched: .*\)$", re.MULTILINE)
-
-
-MATCH_TAG = re.compile(r"- \[(strong match|partial match|missing|transferable)\] ")
-
-
-def _friendly_step(content: str) -> str:
-    """Show the bracketed tags in a step as labels."""
-    labels = {
-        "supported": ":green-badge[Found]",
-        "partial": ":gray-badge[Partly]",
-        "unsupported": ":orange-badge[Not found]",
-    }
-    content = EVIDENCE_LINE.sub(lambda m: f"{labels[m[1]]} {m[2]}", content)
-    return MATCH_TAG.sub(lambda m: f"- :gray-badge[{m[1].capitalize()}] ", content)
-
-
-def _message_kind(message: dict) -> str:
-    content = message["content"]
-    if message["role"] == "user":
-        return "user"
-    if _is_progress_message(content):
-        return "progress"
-    if "Found issues to fix" in content or content.startswith("**Done, but check"):
-        return "caught"
-    return "step"
-
-
-def _render_message(index: int, message: dict) -> None:
-    # The key gives each kind of message its own CSS class.
-    content = message["content"]
-    with st.container(key=f"{_message_kind(message)}_{index}"):
-        if _is_progress_message(content):
-            st.html(content[len(PROGRESS_MARKER) :].strip(), unsafe_allow_javascript=False)
-        else:
-            st.markdown(_friendly_step(content))
-
-
-def _render_messages(*, finished: bool) -> None:
-    messages = list(enumerate(st.session_state.messages))
-    if not finished:
-        for index, message in messages:
-            _render_message(index, message)
-        return
-    # Once done, keep the outcome and any caught claims in view and fold the rest away.
-    shown = [m for m in messages[:-1] if _message_kind(m[1]) == "caught"] + messages[-1:]
-    for index, message in shown:
-        _render_message(index, message)
-    with st.expander("See every step"):
-        for index, message in messages:
-            if (index, message) not in shown:
-                _render_message(index, message)
-
+# ---------- Documents ----------
 
 HEADING = re.compile(r"[A-Z][A-Z0-9 &/,:?'-]{3,}")
 
@@ -212,15 +134,18 @@ def _page_html(text: str) -> str:
     """Lay out plain text as a printed page."""
     parts = []
     for i, line in enumerate(text.strip().splitlines()):
-        safe = html.escape(line.strip())
-        if not safe:
+        plain = re.sub(r"\*\*", "", line.strip())
+        if not plain:
             continue
-        if i == 0:
+        safe = html.escape(plain.lstrip("# "))
+        if i == 0 and len(plain) < 90:
             parts.append(f"<h2>{safe}</h2>")
-        elif HEADING.fullmatch(line.strip()):
+        elif plain.startswith("#"):
+            parts.append(f"<h3>{safe}</h3>")
+        elif HEADING.fullmatch(plain):
             parts.append(f"<h3>{safe.capitalize()}</h3>")
-        elif line.lstrip().startswith(("- ", "• ")):
-            parts.append(f'<p class="bullet">{safe[2:]}</p>')
+        elif plain.startswith(("- ", "• ")):
+            parts.append(f'<p class="bullet">{html.escape(plain[2:])}</p>')
         else:
             parts.append(f"<p>{safe}</p>")
     return "".join(parts)
@@ -238,321 +163,253 @@ def _mark_changes(page: str, original: str) -> str:
     return re.sub(r'(<p(?: class="bullet")?>)(.*?)</p>', mark, page)
 
 
-def _paper(text: str) -> None:
-    st.html(f'<div class="paper">{text}</div>')
+def _panel_title(text: str) -> None:
+    st.html(f'<h2 class="panel-title">{html.escape(text)}</h2>')
 
 
-def _render_paper() -> None:
-    """The source while working, and the finished document next to it when done."""
-    doc, result, path = _doc(), st.session_state.last_result, st.session_state.source_path
-    if not path and _demo_mode():
-        path = sample_paths(doc.key)[0]
-    if not path:
+def _paper(page: str, label: str) -> None:
+    st.html(f'<div class="paper" tabindex="0" role="region" aria-label="{html.escape(label)}">{page}</div>')
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+# ---------- Screens ----------
+
+
+def _render_toolbar() -> None:
+    doc, result = _doc(), st.session_state.result
+    with st.container(key="toolbar"):
+        bar = st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center")
+        with bar:
+            keys = demo_types() if _demo_mode() else list(DOCUMENT_TYPES)
+            chosen = st.segmented_control(
+                "Document type",
+                keys,
+                default=st.session_state.doc_type,
+                format_func=lambda key: DOCUMENT_TYPES[key].name,
+                disabled=bool(st.session_state.runner),
+                label_visibility="collapsed",
+                key="type_picker",
+            )
+            if chosen and chosen != st.session_state.doc_type:
+                _start_over(chosen)
+                st.rerun()
+            actions = st.container(horizontal=True, width="content")
+        with actions:
+            if result:
+                _render_downloads(result)
+            elif not st.session_state.runner:
+                ready = bool(st.session_state.source_path) and bool(st.session_state.request.strip())
+                st.button(
+                    f"Write the {doc.result_label}",
+                    type="primary",
+                    key="run",
+                    on_click=_start_run,
+                    disabled=not ready,
+                )
+    if _demo_mode() and not result:
         st.html(
-            f'<div class="paper paper-empty"><h2>Your {doc.source_label} will appear here</h2>'
-            "<p>PDF, Word and text files all work.</p></div>"
+            '<p class="note">This demo uses made-up samples, and the AI\'s answers were prepared in advance. '
+            "The checks, corrections and files are real. Each first draft has two made-up claims planted in it "
+            "for the agent to catch.</p>"
         )
-        return
 
-    original = extract_text(Path(path))
-    if not result:
-        st.html(f'<p class="paper-label">The {doc.source_label}</p>')
-        _paper(_page_html(original))
-        return
 
-    finished, source, request = st.tabs(
-        [f"The {doc.result_label}", f"The {doc.source_label}", f"The {doc.request_label}"]
-        if doc.source_label != doc.result_label
-        else [f"New {doc.result_label}", f"Original {doc.source_label}", f"The {doc.request_label}"]
+def _render_downloads(result: dict) -> None:
+    stem = Path(st.session_state.source_label or "document").stem
+    name = f"{stem}_{_doc().result_label.replace(' ', '_')}"
+    for kind, (label, mime) in DOWNLOADS.items():
+        st.download_button(
+            "Download PDF" if kind == "pdf" else label,
+            data=Path(result["output_files"][kind]).read_bytes(),
+            file_name=f"{name}.{kind}",
+            mime=mime,
+            type="primary" if kind == "pdf" else "secondary",
+            key=f"download_{kind}",
+        )
+    st.button("Start over", on_click=_start_over, type="tertiary")
+
+
+def _render_source() -> None:
+    doc, path = _doc(), st.session_state.source_path
+    _panel_title(_sentence(doc.source_label))
+    if path:
+        _paper(_page_html(extract_text(path)), doc.source_label)
+        return
+    uploaded = st.file_uploader(f"Upload your {doc.source_label}", type=FILE_TYPES, key="upload")
+    if uploaded:
+        saved = _session_dir() / f"source{Path(uploaded.name).suffix.lower()}"
+        saved.write_bytes(uploaded.getbuffer())
+        try:
+            extract_text(saved)
+        except Exception:
+            st.error(
+                "I couldn't read any text in that file. It may be a scan or password-protected. "
+                "Please try another PDF, a Word (.docx) file, or a text file."
+            )
+        else:
+            st.session_state.update(source_path=str(saved), source_label=uploaded.name)
+            st.rerun()
+    if doc.key in demo_types():
+        st.button("Try it with a sample", on_click=_use_sample, key="sample")
+
+
+def _render_request() -> None:
+    doc = _doc()
+    _panel_title(_sentence(doc.request_label))
+    if _demo_mode():
+        _paper(_page_html(st.session_state.request), doc.request_label)
+        return
+    st.session_state.request = st.text_area(
+        f"Paste the {doc.request_label}, or a link to it",
+        value=st.session_state.request,
+        height=420,
+        key=f"request_{st.session_state.source_label}",
     )
+
+
+def _render_progress(running: str | None) -> None:
+    rows = []
+    for step in st.session_state.steps:
+        kind, icon = ("caught", "!") if step.caught else ("done", "✓")
+        rows.append(
+            f'<li class="{kind}"><i aria-hidden="true">{icon}</i><div>{html.escape(step.title)}</div>'
+            f"<small>{html.escape(step.note)}</small></li>"
+        )
+    if running:
+        rows.append(f'<li class="running"><i></i><div>{html.escape(running)}</div><small>Working</small></li>')
+    st.html(f'<ol class="steps">{"".join(rows)}</ol>')
+
+
+def _render_details() -> None:
+    with st.expander("See what the agent did at each step"):
+        for step in st.session_state.steps:
+            tags = {"supported": "Found", "partial": "Partly", "unsupported": "Not found"}
+            details = re.sub(
+                r"\[(supported|partial|unsupported)\] (.+?) \(matched: .*\)", lambda m: f"{tags[m[1]]}: {m[2]}", step.details
+            )
+            st.markdown(f"**{step.title}**\n\n{details}")
+
+
+def _words(pieces: list[tuple[str, bool]], tag: str) -> str:
+    return " ".join(
+        f"<{tag}>{html.escape(text)}</{tag}>" if changed else html.escape(text) for text, changed in pieces
+    )
+
+
+def _render_review(result: dict) -> None:
+    """What the checks caught, next to what the document says now."""
+    doc, issues = _doc(), result["unresolved_issues"]
+    fixes = find_corrections(result)
+    if issues:
+        st.html(f'<p class="verdict">{len(issues)} thing{"s" if len(issues) > 1 else ""} for you to check</p>')
+        listed = "\n".join(f"- {issue}" for issue in issues)
+        st.warning(f"The agent couldn't confirm these from the {doc.source_label}:\n\n{listed}")
+    else:
+        heading = (
+            f"{len(fixes)} line{'s' if len(fixes) > 1 else ''} corrected before you got it"
+            if fixes
+            else "Nothing made up was found"
+        )
+        st.html(f'<p class="verdict">{heading}</p>')
+        st.markdown(f"The checks compare words, not meaning, so read the {doc.result_label} before you use it.")
+
+    parts = []
+    for fix in fixes[:8]:
+        if fix.after:
+            old, new = changed_words(fix.before, fix.after)
+            before, after = _words(old, "del"), _words(new, "mark")
+        else:
+            before, after = f"<del>{html.escape(fix.before)}</del>", "Removed"
+        reason = html.escape(_sentence(" ".join(fix.reasons)))
+        parts.append(
+            f'<section class="fix"><h4>{html.escape(fix.section)}</h4>'
+            f"<div class='pair'><small>First draft</small><div>{before}</div><small>Now</small><div>{after}</div></div>"
+            f"<p>{reason}</p></section>"
+        )
+    st.html("".join(parts) or "<span></span>")
+    _render_details()
+
+
+def _render_result(result: dict) -> None:
+    doc = _doc()
+    original = extract_text(st.session_state.source_path)
+    same = doc.source_label == doc.result_label
+    names = [f"New {doc.result_label}" if same else doc.result_label, f"Original {doc.source_label}" if same else doc.source_label]
+    finished, source, request = st.tabs([_sentence(name) for name in [*names, doc.request_label]])
     with finished:
         page = _page_html(Path(result["output_files"]["txt"]).read_text(encoding="utf-8"))
         if doc.keep_structure:
-            st.html('<p class="paper-label">New or reworded lines are marked.</p>')
+            st.html('<p class="note">New or reworded lines are marked.</p>')
             page = _mark_changes(page, original)
-        _paper(page)
+        _paper(page, doc.result_label)
     with source:
-        _paper(_page_html(original))
+        _paper(_page_html(original), doc.source_label)
     with request:
-        _paper(_page_html(result["request_text"]))
+        _paper(_page_html(result["request_text"]), doc.request_label)
 
 
-def _render_demo_start() -> None:
-    doc = _doc()
-    request = sample_paths(doc.key)[1].read_text(encoding="utf-8")
-    with st.container(key="posting"):
-        st.markdown(f"**The {doc.request_label}**")
-        first, _, rest = request.partition("\n")
-        # The first line is often a title, which reads badly when run into the text.
-        preview = " ".join((rest if first.isupper() or first.startswith("#") else request).split())
-        preview = re.sub(r"#+ |\*\*", "", preview)
-        st.text(preview if len(preview) < 260 else preview[:240].rsplit(" ", 1)[0] + "…")
-        if len(preview) >= 260:
-            with st.expander("Read all of it"):
-                st.text(re.sub(r"(?m)^#+ |\*\*", "", request))
-    st.markdown(
-        "The first draft contains two made-up claims. "
-        "The agent has to catch both and fix them before you get the file."
-    )
-    if st.button(f"Write the {doc.result_label}", type="primary", key="run_demo", use_container_width=True):
-        _start_sample()
-        st.rerun()
-
-
-def _caught(message: dict) -> int:
-    return message["content"].count("\n  - ") if "Found issues to fix" in message["content"] else 0
-
-
-def _render_scores(result: dict) -> None:
-    coverage = result["coverage"]
-    figures = [(f"{result['gap_analysis'].match_score}%", "match before writing")]
-    if _doc().keep_structure:
-        figures.insert(0, (f"{coverage['before']} → {coverage['after']}", f"of {coverage['total']} key words"))
-    else:
-        figures.append((str(result["draft"].word_count()), "words"))
-    caught = sum(_caught(message) for message in st.session_state.messages)
-    if caught:
-        figures.insert(0, (str(caught), f"problem{'s' if caught > 1 else ''} caught"))
-    cells = "".join(f"<div><strong>{value}</strong><span>{text}</span></div>" for value, text in figures)
-    st.html(f'<div class="scores">{cells}</div>')
-
-
-def _format_result_markdown(result: dict) -> str:
-    doc, issues = _doc(), result.get("unresolved_issues") or []
-    if issues:
-        listed = "\n".join(f"- {issue}" for issue in issues)
-        return (
-            "**Done, but check these first.** I couldn't confirm them from the "
-            f"{doc.source_label}:\n\n{listed}"
-        )
-    return f"**All done.** Read the {doc.result_label} through before you use it."
-
-
-DOWNLOADS = {
-    "pdf": ("PDF", "application/pdf"),
-    "docx": (
-        "Word",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ),
-    "txt": ("Text", "text/plain"),
-}
-
-
-def _download_name(kind: str) -> str:
-    stem = Path(st.session_state.source_label or "document").stem
-    return f"{stem}_{_doc().result_label.replace(' ', '_')}.{kind}"
-
-
-def _render_output_actions(result: dict) -> None:
-    files = result["output_files"]
-
-    columns = st.columns([2, 1, 1])
-    for column, (kind, (label, mime)) in zip(columns, DOWNLOADS.items(), strict=True):
-        path = Path(files.get(kind, ""))
-        if path.is_file():
-            column.download_button(
-                f"Download {label}" if kind == "pdf" else label,
-                data=path.read_bytes(),
-                file_name=_download_name(kind),
-                mime=mime,
-                use_container_width=True,
-                type="primary" if kind == "pdf" else "secondary",
-                key=f"download_{kind}",
-            )
-    st.button("Start over", on_click=_start_over, type="tertiary")
-    if not _demo_mode():
-        st.caption(f"To try another one with the same {_doc().source_label}, paste the {_doc().request_label} below.")
-
-
-def _append_step(content: str) -> None:
-    """Append an assistant message and render it as its own step."""
-    _append("assistant", content)
-    _render_message(len(st.session_state.messages) - 1, st.session_state.messages[-1])
-
-
-def _replace_last_assistant(content: str) -> None:
-    if st.session_state.messages and st.session_state.messages[-1]["role"] == "assistant":
-        st.session_state.messages[-1]["content"] = content
-    else:
-        _append("assistant", content)
-
-
-def _append_progress_step(label: str) -> None:
-    _append_step(_progress_html(label))
-
-
-def _handle_source_file(uploaded_file) -> None:
-    path = _save_upload(uploaded_file)
-    try:
-        extract_text(path)
-    except Exception:
-        _append(
-            "assistant",
-            "I couldn't read any text in that file. It may be a scan or password-protected. "
-            "Please try another PDF, a Word (.docx) file, or a text file.",
-        )
-        return
-    _set_source(path, uploaded_file.name)
-    doc = _doc()
-    _append("assistant", f"I've loaded **{uploaded_file.name}**. Now paste the {doc.request_label}, or send a link or a file.")
-
-
-def _queue_run(request: str) -> None:
-    st.session_state.last_result = None
-    st.session_state.pending_request = request.strip()
+# ---------- Running ----------
 
 
 def _error_message(exc: Exception) -> str:
     if isinstance(exc, RequestError):
         return str(exc)
     logger.exception("Agent run failed")
-    if "API_KEY is not set" in str(exc):
-        return "This app has no Gemini API key yet. Set `GOOGLE_API_KEY`, then try again."
     return (
         "Something went wrong while contacting the AI model. Please try again in a minute. "
-        "If you run this app yourself, check the log and that `GOOGLE_API_KEY` is valid."
+        "If you run this app yourself, check the log and your model settings."
     )
 
 
-def _finish_run(message: str, result: dict | None) -> None:
-    st.session_state.pending_request = None
-    st.session_state.agent_runner = None
-    st.session_state.agent_executing_step = False
-    st.session_state.last_result = result
-    _append("assistant", message)
-    st.rerun()
-
-
-def _process_pending_request() -> None:
+def _run_step() -> None:
     """Run one step, then redraw the page, so each step shows as it happens."""
-    if not st.session_state.pending_request:
-        return
-    if st.session_state.agent_runner is None:
-        st.session_state.agent_runner = StepwiseAgent(
-            source_path=st.session_state.source_path,
-            request=st.session_state.pending_request,
-            doc_type=st.session_state.doc_type,
-            output_path=str(_session_dir() / "output"),
-        )
-    runner = st.session_state.agent_runner
-
-    if not st.session_state.agent_executing_step and runner.current_progress_label():
-        _append("assistant", _progress_html(runner.current_progress_label()))
-        st.session_state.agent_executing_step = True
-        st.rerun()
-
+    runner = st.session_state.runner
+    if _demo_mode():
+        time.sleep(get_settings().demo_step_seconds)
     try:
-        if _demo_mode():
-            time.sleep(get_settings().demo_step_seconds)
-        message, done = runner.run_next()
+        step = runner.run_next()
     except Exception as exc:
-        st.session_state.messages.pop()  # the progress line
-        _finish_run(_error_message(exc), None)
-        return
-    if done:
-        _finish_run(_format_result_markdown(runner.state), runner.state)
-    st.session_state.messages[-1]["content"] = message
-    st.session_state.agent_executing_step = False
+        st.session_state.update(runner=None, steps=[], error=_error_message(exc))
+    else:
+        if step:
+            st.session_state.steps.append(step)
+        if runner.next_title() is None:
+            st.session_state.update(runner=None, result=runner.state)
     st.rerun()
-
-
-def _handle_chat_input(prompt: ChatInputValue) -> None:
-    """First the source document, then the request."""
-    text, files = (prompt.text or "").strip(), prompt.files or []
-    doc = _doc()
-    _append("user", "\n\n".join([*(f"📎 {file.name}" for file in files[:1]), *([text] if text else [])]))
-
-    if not _has_source():
-        if files:
-            _handle_source_file(files[0])
-        else:
-            _append("assistant", f"Please attach the {doc.source_label} as a file first.")
-        return
-    if files:
-        path = _session_dir() / f"request{Path(files[0].name).suffix.lower()}"
-        path.write_bytes(files[0].getbuffer())
-        try:
-            text = f"{extract_text(path)}\n\n{text}"
-        except Exception:
-            _append("assistant", "I couldn't read any text in that file. Please paste the text instead.")
-            return
-    _queue_run(text)
-
-
-def _render_type_picker() -> None:
-    keys = demo_types() if _demo_mode() else list(DOCUMENT_TYPES)
-    started = bool(st.session_state.messages or _agent_busy())
-    chosen = st.pills(
-        "What do you want to write?",
-        keys,
-        default=st.session_state.doc_type,
-        format_func=lambda key: DOCUMENT_TYPES[key].name,
-        disabled=_agent_busy(),
-        key="type_picker",
-    )
-    if chosen and chosen != st.session_state.doc_type:
-        st.session_state.doc_type = chosen
-        if started or _has_source():
-            _start_over()
-        st.rerun()
 
 
 def main() -> None:
     st.set_page_config(
-        page_title="Document Adaptation Agent", page_icon=":material/description:", layout="wide"
+        page_title="Document Adaptation Agent", page_icon=":material/fact_check:", layout="wide"
     )
     st.html(f"<style>{STYLE_FILE.read_text(encoding='utf-8')}</style>")
     _init_session()
+    st.html(BAND)
+    _render_toolbar()
+    if st.session_state.error:
+        st.error(st.session_state.error)
 
-    with st.container(key="intro"):
-        st.title("Rewrite a document without making things up", anchor=False)
-        st.markdown(
-            DEMO_NOTICE
-            if _demo_mode()
-            else "An AI agent writes a version that fits a request, then checks every claim "
-            "against your original."
-        )
-        _render_type_picker()
-
-    paper, side = st.columns([1.15, 1], gap="large")
-    with paper:
-        _render_paper()
-    with side:
-        _render_side()
-
-
-def _render_side() -> None:
-    result, doc = st.session_state.last_result, _doc()
-    # One replaceable slot, so nothing from the start view lingers beside the first steps.
-    top = st.empty()
-    if result:
-        with top.container():
-            _render_scores(result)
-            _render_output_actions(result)
-    elif not _agent_busy() and not st.session_state.messages:
-        with top.container():
-            if _demo_mode():
-                _render_demo_start()
-            else:
-                st.markdown(f"Attach your {doc.source_label} below as a PDF, Word or text file.")
-                if doc.key in demo_types() and st.button("Use the sample", key="sample"):
-                    _start_sample()
-                    st.rerun()
-
-    _render_messages(finished=bool(result))
-
-    if not _demo_mode():
-        prompt = st.chat_input(
-            f"Paste the {doc.request_label} or a link..." if _has_source() else f"Attach the {doc.source_label}...",
-            accept_file=True,
-            file_type=FILE_TYPES,
-            disabled=_agent_busy(),
-        )
-        if prompt:
-            _handle_chat_input(prompt)
-            st.rerun()
-
-    _process_pending_request()
+    runner, result = st.session_state.runner, st.session_state.result
+    left, right = st.columns(2, gap="large")
+    # Placeholders are replaced whole, so nothing from the last screen lingers.
+    with left.empty().container():
+        if result:
+            _render_result(result)
+        else:
+            _render_source()
+    with right.empty().container():
+        if result:
+            _render_review(result)
+        elif runner:
+            _panel_title("Progress")
+            _render_progress(runner.next_title())
+        else:
+            _render_request()
+    if runner:
+        _run_step()
 
 
 if __name__ == "__main__":

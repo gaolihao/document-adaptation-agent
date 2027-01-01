@@ -133,3 +133,19 @@ def test_header_from_pdf_style_lines_stops_at_the_summary():
 
 def test_header_without_contact_details_is_just_the_name():
     assert extract_header("Sam Rivera\nEXPERIENCE\nShop") == ["Sam Rivera"]
+
+
+def test_repeated_lines_are_dropped_from_a_section():
+    section = Section(
+        heading="In short",
+        paragraphs=["It was down for 27 minutes."],
+        entries=[
+            Entry(lines=["It was down"], bullets=["It was down for 27 minutes"]),
+            Entry(lines=["Lakeview, 2023"], bullets=["Trained 32 staff"]),
+            Entry(lines=["Cedar Street, 2021"]),
+        ],
+        bullets=["it was down for 27 minutes", "No data was lost"],
+    )
+    cleaned = section.without_repeats()
+    assert cleaned.texts() == ["It was down for 27 minutes.", "Trained 32 staff", "No data was lost"]
+    assert [entry.lines for entry in cleaned.entries] == [["Lakeview, 2023"], ["Cedar Street, 2021"]]

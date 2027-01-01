@@ -4,6 +4,7 @@ import pytest
 from conftest import ROOT
 from streamlit.testing.v1 import AppTest
 
+from doc_agent.corrections import changed_words, find_corrections
 from doc_agent.demo import EXAMPLES, demo_types, sample_paths
 from doc_agent.doctypes import DOCUMENT_TYPES
 from doc_agent.graph import run_agent
@@ -46,7 +47,7 @@ def test_each_planted_claim_is_caught_on_its_own(key):
 
 
 def _page_text(app):
-    return "\n".join(item.value for item in app.markdown)
+    return "\n".join(item.value for item in [*app.markdown, *app.get("html")])
 
 
 @pytest.mark.parametrize("key", SAMPLES)
@@ -57,15 +58,31 @@ def test_app_without_a_key_runs_the_labelled_demo(settings, key):
     app.session_state["doc_type"] = key
     app.run()
     assert "answers were prepared in advance" in _page_text(app)
-    assert not app.chat_input  # visitors can't upload a document to the demo
-    app.button(key="run_demo").click().run()
+    assert not app.text_area  # visitors can't send the demo their own documents
+    app.button(key="run").click().run()
     assert not app.exception
-    assert "Found issues to fix" in _page_text(app)
-    assert "All done." in _page_text(app)
+    text = _page_text(app)
+    assert "corrected before you got it" in text
+    assert "First draft" in text and "<del>" in text and "<mark>" in text
+    assert "Found issues to fix" in text
 
 
-def test_app_with_a_model_asks_for_a_document(settings):
-    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
-    assert not app.exception
-    assert "Attach your company profile" in _page_text(app)
-    assert app.chat_input
+@pytest.mark.parametrize("key", SAMPLES)
+def test_corrections_pair_each_planted_claim_with_its_fix(settings, tmp_path, key):
+    settings.demo_mode = True
+    source, request = sample_paths(key)
+    result = run_agent(str(source), request.read_text(encoding="utf-8"), key, str(tmp_path))
+    fixes = find_corrections(result)
+    final = open(result["output_files"]["txt"], encoding="utf-8").read()
+    assert len(result["rejected_drafts"]) == 1
+    assert len(fixes) >= 2
+    for fix in fixes:
+        assert fix.before not in final and fix.reasons
+        assert fix.after is None or fix.after in final
+
+
+def test_changed_words_marks_only_the_difference():
+    assert changed_words("fell to 3% now", "fell to 8% now") == (
+        [("fell to", False), ("3%", True), ("now", False)],
+        [("fell to", False), ("8%", True), ("now", False)],
+    )

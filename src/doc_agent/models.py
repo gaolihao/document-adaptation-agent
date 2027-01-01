@@ -56,6 +56,25 @@ class Section(BaseModel):
     entries: list[Entry] = Field(default_factory=list)
     bullets: list[str] = Field(default_factory=list, description="Plain list items, with no leading dash")
 
+    def without_repeats(self) -> Section:
+        """Small models sometimes give the same lines as paragraphs, entries and bullets."""
+        seen: set[str] = set()
+
+        def fresh(lines: list[str]) -> list[str]:
+            kept = []
+            for line in lines:
+                key = " ".join(line.lower().split()).rstrip(".")
+                if key and key not in seen:
+                    seen.add(key)
+                    kept.append(line)
+            return kept
+
+        paragraphs = fresh(self.paragraphs)
+        entries = [Entry(lines=e.lines, bullets=fresh(e.bullets)) for e in self.entries]
+        # An entry with no details left only repeats its heading.
+        entries = [e for e, old in zip(entries, self.entries) if e.bullets or (not old.bullets and fresh(e.lines))]
+        return Section(heading=self.heading, paragraphs=paragraphs, entries=entries, bullets=fresh(self.bullets))
+
     def texts(self) -> list[str]:
         """All body text, without the entry headings."""
         return [*self.paragraphs, *(b for e in self.entries for b in e.bullets), *self.bullets]

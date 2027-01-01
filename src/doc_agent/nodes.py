@@ -5,7 +5,7 @@ from pathlib import Path
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from doc_agent.doctypes import DocumentType, get_document_type
-from doc_agent.guardrails import find_unsupported_claims, request_coverage
+from doc_agent.guardrails import find_unsupported_claims, mentions_number, request_coverage
 from doc_agent.header import extract_header
 from doc_agent.llm import get_llm
 from doc_agent.models import Draft, GapAnalysis, QualityReview, RequestAnalysis
@@ -55,6 +55,8 @@ def analyze_request(state: AgentState) -> dict:
         "and do not guess names or facts that it does not state. Leave unknown fields empty.",
         (doc.request_label.capitalize(), state["request_text"]),
     )
+    if result.max_words and not mentions_number(state["request_text"], result.max_words):
+        result = result.model_copy(update={"max_words": None})  # the model made the limit up
     return {"request_analysis": result}
 
 
@@ -80,8 +82,10 @@ def write_draft(state: AgentState) -> dict:
         ("Evidence checks", state.get("evidence_notes") or "None"),
         (doc.source_label.capitalize(), state["source_text"]),
     ]
+    rejected = list(state.get("rejected_drafts") or [])
     review = state.get("quality_review")
     if review and not review.approved:
+        rejected.append(state["draft"])
         previous = state["draft"].model_dump_json(indent=2)
         issues = "\n".join(f"- {issue}" for issue in review.issues)
         parts.append(("Previous draft (JSON)", previous))
@@ -89,11 +93,18 @@ def write_draft(state: AgentState) -> dict:
 
     result = _ask(
         Draft,
-        f"{doc.instructions}{sections}Leave out a section if there is nothing true to put in it."
+        f"{doc.instructions}{sections}Leave out a section if there is nothing true to put in it. "
+        "Say each thing once. Within a section, use paragraphs or bullets for a fact, never both. "
+        "Use entries only for roles or past projects."
         f"\n\n{_rules(doc)}",
         *parts,
     )
-    return {"draft": result, "revision_count": state.get("revision_count", 0) + 1}
+    result = result.model_copy(update={"sections": [s.without_repeats() for s in result.sections]})
+    return {
+        "draft": result,
+        "rejected_drafts": rejected,
+        "revision_count": state.get("revision_count", 0) + 1,
+    }
 
 
 def review_quality(state: AgentState) -> dict:

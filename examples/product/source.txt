@@ -1,4 +1,4 @@
-SHELFMATE: PRODUCT DETAILS
+Shelfmate
 
 Shelfmate is stock tracking software for small food businesses. It runs in a web browser on phones, tablets and computers.
 

@@ -37,6 +37,10 @@ def _source_numbers(text: str) -> set[float]:
     return set(_numbers(text)) | spelled
 
 
+def mentions_number(text: str, number: float) -> bool:
+    return float(number) in _source_numbers(text)
+
+
 def _parts(item: str) -> list[str]:
     """Split 'Languages: Python, Go' into ['Python', 'Go']."""
     return [part.strip() for part in re.split(r"[,;|()/]", item.split(":", 1)[-1]) if part.strip()]
@@ -79,7 +83,7 @@ def find_unsupported_claims(
         )
     if request and request.max_words and draft.word_count() > request.max_words:
         # Trust the limit only if the request really contains that number.
-        if float(request.max_words) in _numbers(request_text):
+        if mentions_number(request_text, request.max_words):
             issues.append(f"It has {draft.word_count()} words. The limit is {request.max_words}.")
     return list(dict.fromkeys(issues))
 
