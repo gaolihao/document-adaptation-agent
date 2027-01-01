@@ -1,0 +1,42 @@
+{
+  "claims": ["Online booking", "Text message reminders", "Connection to existing records systems", "English and French", "ISO 27001 certification"],
+  "research_summary": "Booking, reminders, records connections and both languages are supported. ISO 27001 is not.",
+  "request": {
+    "title": "Online booking",
+    "organization": "Maple Ridge Clinics",
+    "audience": "Clinic management",
+    "must_have": ["Online booking", "Text message reminders", "Connection to records system", "English and French", "Data stored in Canada", "Staff training", "ISO 27001 certification"],
+    "nice_to_have": ["Evening phone support", "Health clinic experience"],
+    "key_terms": ["missed appointments", "likely cost"],
+    "summary": "Maple Ridge wants online booking and reminders for 12 clinics, connected to its patient records, with the first clinic live within 4 months."
+  },
+  "gaps": {
+    "match_score": 78,
+    "matched": ["Online booking", "Text message reminders", "Records connection", "English and French", "Data stored in Canada", "Staff training"],
+    "missing": ["ISO 27001 certification", "Evening phone support"],
+    "gaps": [
+      {"requirement": "ISO 27001 certification", "status": "missing", "evidence": "Not in the profile", "suggestion": "Say so plainly and offer to discuss it."},
+      {"requirement": "12 clinics", "status": "partial_match", "evidence": "The largest clinic project had 5 clinics", "suggestion": "Show the one-location-first approach."}
+    ],
+    "strategy": "Lead with the Lakeview clinics, because they had the same problem. Be open about the certification."
+  },
+  "inventions": {
+    "All data is stored in Canada and encrypted.": "All data is stored in Canada and encrypted, and we hold ISO 27001 certification.",
+    "fell from 14% to 8%": "fell from 14% to 3%"
+  },
+  "draft": {
+    "title": "Online booking for Maple Ridge Clinics",
+    "sections": [
+      {"heading": "Summary", "paragraphs": ["We helped a group of physiotherapy clinics move from phone booking to online booking in 9 weeks. After we added text reminders, missed appointments fell from 14% to 8%. We would like to do the same for Maple Ridge Clinics."]},
+      {"heading": "Your needs", "paragraphs": ["You run 12 family health clinics in Nova Scotia and New Brunswick. Patients book by phone today, and about one in six appointments is missed. You want online booking and reminders, with the first clinic live within 4 months."]},
+      {"heading": "Our approach", "paragraphs": ["We start with one location, fix what staff find difficult, then move to the rest. You see working software every two weeks."], "bullets": ["Online booking with text message and email reminders", "A connection to your existing records system through its API", "English and French from the first day", "Training for your staff, and phone support on weekdays from 8 am to 6 pm Atlantic time", "All data is stored in Canada and encrypted. Our hosting had 99.9% uptime in 2025."]},
+      {"heading": "Relevant work", "entries": [
+        {"lines": ["Lakeview Physiotherapy, 5 clinics, 2023"], "bullets": ["Replaced phone booking with online booking in 9 weeks", "Missed appointments fell from 14% to 8% after we added text reminders", "Trained 32 front desk staff"]},
+        {"lines": ["Cedar Street Community Centre, 2021"], "bullets": ["Built a class booking site used by 3,800 members, in English and French", "Connected it to the existing membership database"]}
+      ]},
+      {"heading": "Likely cost", "paragraphs": ["Projects like these have cost between $60,000 and $95,000, plus $900 a month for hosting and support. Those projects were smaller than yours, so we would confirm the price with you first."]},
+      {"heading": "Points to discuss", "bullets": ["You asked for ISO 27001 certification. Our profile does not show it, so we would like to talk about what you need it for.", "You asked for evening phone support. Ours ends at 6 pm Atlantic time.", "You have 12 clinics. The largest group we have described here had 5."]}
+    ],
+    "changes_made": ["Led with the clinic project, because it had the same problem", "Listed the missing certification as a point to discuss instead of claiming it"]
+  }
+}

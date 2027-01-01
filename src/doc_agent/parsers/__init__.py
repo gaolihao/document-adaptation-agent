@@ -2,18 +2,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from resume_agent.parsers.docx_parser import extract_text_from_docx
-from resume_agent.parsers.pdf import extract_text_from_pdf
+from doc_agent.parsers.docx_parser import extract_text_from_docx
+from doc_agent.parsers.pdf import extract_text_from_pdf
 
 
 SUPPORTED_SUFFIXES = {".pdf", ".docx", ".doc", ".txt", ".md"}
 
 
-def extract_resume_text(path: str | Path) -> str:
-    """Load resume text from PDF, Word, or plain text."""
+def extract_text(path: str | Path) -> str:
+    """Load text from PDF, Word, or plain text."""
     file_path = Path(path)
     if not file_path.exists():
-        raise FileNotFoundError(f"Resume not found: {file_path}")
+        raise FileNotFoundError(f"File not found: {file_path}")
 
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
@@ -28,7 +28,7 @@ def extract_resume_text(path: str | Path) -> str:
         text = file_path.read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
     else:
         raise ValueError(
-            f"Unsupported resume format '{suffix}'. "
+            f"Unsupported file type '{suffix}'. "
             f"Use one of: {', '.join(sorted(SUPPORTED_SUFFIXES))}"
         )
 
@@ -37,7 +37,3 @@ def extract_resume_text(path: str | Path) -> str:
         raise ValueError(f"No extractable text found in {file_path.name}")
     return cleaned
 
-
-def load_job_file(path: Path) -> str:
-    """Read a job description file chosen on the command line."""
-    return path.read_text(encoding="utf-8", errors="replace").strip()

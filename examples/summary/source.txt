@@ -1,0 +1,18 @@
+INCIDENT REPORT: CHECKOUT OUTAGE, 12 NOVEMBER 2026
+Prepared by the Platform Engineering team
+
+TIMELINE
+At 14:05 we released version 8.3 of the orders service. The release added a database index on the orders table. The index was not created concurrently, so PostgreSQL locked the table against writes while it was being built.
+At 14:07 checkout requests began to time out. At 14:19 the on-call engineer was paged. At 14:31 the migration was cancelled and the lock was released. Checkout recovered at 14:34.
+
+IMPACT
+Checkout was unavailable for 27 minutes. 1,140 customers saw an error when paying. 410 of them came back and completed their order the same day. We estimate lost sales of $38,000. No customer data was lost and no cards were charged twice.
+
+ROOT CAUSE
+Our migration checks run against a test database with 2,000 orders, where the index builds in under a second. Production has 46 million orders. Nothing in the release process looks for statements that lock a large table.
+The alert was slow because it fires on the error rate averaged over 10 minutes.
+
+ACTIONS
+- Done: block releases that create an index without the concurrent option.
+- Done: alert when checkout errors stay high for 2 minutes.
+- Proposed: a copy of the production database for testing releases. It would cost $1,300 a month. This needs approval from the finance lead by 15 December 2026.

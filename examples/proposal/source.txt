@@ -1,0 +1,28 @@
+HARBOURLINE SOFTWARE
+Company profile
+
+ABOUT US
+Harbourline Software is a 14-person team in Halifax, Nova Scotia. Since 2017 we have built booking and messaging software for health and community organizations.
+
+WHAT WE DO
+- Online booking and calendar systems
+- Text message and email reminders
+- Connecting to existing records systems through APIs
+- Staff training and phone support, weekdays 8 am to 6 pm Atlantic time
+
+PAST WORK
+Lakeview Physiotherapy, 5 clinics, 2023
+- Replaced phone booking with online booking in 9 weeks
+- Missed appointments fell from 14% to 8% after we added text reminders
+- Trained 32 front desk staff
+
+Cedar Street Community Centre, 2021
+- Built a class booking site used by 3,800 members
+- Connected it to the centre's existing membership database
+- English and French from the first day
+
+HOW WE WORK
+We start with one location, fix what staff find difficult, then move to the rest. Clients see working software every two weeks. All data is stored in Canada and encrypted. Our hosting had 99.9% uptime in 2025.
+
+PRICING
+Projects like these have cost between $60,000 and $95,000, plus $900 a month for hosting and support.

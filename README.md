@@ -1,181 +1,77 @@
-# Resume Tailoring Agent (LangGraph)
+# Document Adaptation Agent
 
-LangGraph agent that rewrites your resume against a job posting so it screens better — without inventing experience.
+Give it a document and a request. It writes a version that fits the request, then checks every claim against your original, so nothing is made up.
 
-Includes a **real tool-calling research agent** (model ⇄ tools loop), a **Streamlit chat UI**, and **Render** deployment config.
+| Type | You give it | It writes |
+|---|---|---|
+| Proposal | A company profile and a client's request | A proposal that is open about what is missing |
+| Report summary | A report and instructions | A summary for that audience |
+| Product overview | Product details and a customer's needs | An overview for that customer |
+| Resume | A resume and a job posting | The same resume, reworded for the job |
+| Something else | Any document and instructions | A new version |
 
-## What it does
+Built with Python, LangGraph, Gemini and Streamlit. It started as a [resume tailoring agent](https://github.com/gaolihao/Resume-Tailoring-Agent).
 
+## How it works
+
+```mermaid
+flowchart TD
+    A[Research agent<br>chooses its own tools] --> B[Work out what was asked for]
+    B --> C[Compare it with the source]
+    C --> D[Write a draft]
+    D --> E{Model review<br>and word checks}
+    E -- problems, up to 2 more tries --> D
+    E -- approved, or out of tries --> F[PDF, Word and text]
 ```
-research_inputs  (tool-calling ReAct agent)
-  tools: parse_resume | read_job_posting | evidence_check
-        ↓
-analyze job posting (skills, keywords, responsibilities)
-        ↓
-gap analysis (matches, misses, positioning)
-        ↓
-tailor resume  ⇄  quality review: LLM reviewer + deterministic truth checks
-        ↓         (max 2 revision loops)
-export PDF, Word and plain text
-```
 
-**Truth rules baked in:** the agent may rephrase, reorder, and emphasize what’s already on your resume. It will not fabricate jobs, metrics, tools, or credentials. `evidence_check` is a deterministic overlap tool (not another LLM).
+1. **Research.** The model calls tools in a loop: `read_source`, `read_request` and `evidence_check`. If it skips the evidence checks, it is reminded once.
+2. **Write and review.** A second model call reviews each draft. Then plain code checks it (`guardrails.py`), and **the code can overrule the model, never the other way round**.
+3. **Be honest about leftovers.** Anything still unconfirmed after three drafts is shown to the user.
 
-**Truth checks that don't trust the LLM** (`guardrails.py`): after every draft, code compares it with the original resume and flags numbers, skills and employers that aren't there. A flagged draft goes back for revision even if the LLM reviewer approved it. Anything still unresolved is shown to the user instead of being hidden. The checks are word-based, so they can miss subtle exaggeration; always read the result.
+### What the code checks
 
-**Contact details are never rewritten:** the name and contact lines are copied straight from the original resume.
+- Numbers and names that are not in the source
+- Requirements copied from the request as if the source supported them
+- Headings of roles or past projects that don't match the source
+- Word limits given in the request
 
-## Demo mode
+Facts from the request are allowed only in sections that restate it, such as "Your needs".
 
-**[Open the live demo](https://resume-tailoring-agent.streamlit.app/)** (free, no sign-in). If it is asleep, click the button to wake it.
+### What it can miss
 
-Without an API key, the chat app runs a demo on a sample resume and job. Gemini's answers are prepared in advance and labelled that way; the evidence checks, truth checks, revision loop and exports run for real. The first draft contains two invented claims, so you can watch the truth checks catch them and send it back.
+The checks compare words, not meaning. They can miss an exaggeration, a true number used for the wrong thing, or a made-up name at the start of a sentence. They can also flag harmless words. **Always read the result.**
+
+## Run it
 
 ```bash
-pip install -e .
-streamlit run streamlit_app.py
-```
-
-Set `DEMO_MODE=true` to force the demo even when a key is present, for example on a public site where you don't want API costs.
-
-## Setup
-
-```bash
-git clone https://github.com/gaolihao/Resume-Tailoring-Agent.git
-cd Resume-Tailoring-Agent
 python -m venv .venv
-
-# Windows
-.venv\Scripts\activate
-
-# macOS / Linux
-# source .venv/bin/activate
-
+.venv\Scripts\activate        # macOS or Linux: source .venv/bin/activate
 pip install -e .
-cp .env.example .env   # then set GOOGLE_API_KEY
-```
-
-Get a Gemini key from [Google AI Studio](https://aistudio.google.com/apikey).
-
-## Chat UI (local)
-
-```bash
 streamlit run streamlit_app.py
 ```
 
-Open http://localhost:8501
+Without a model, the page runs a demo. The model's answers are prepared, with two made-up claims planted in each first draft. Everything else runs for real.
 
-1. Attach your resume in the chat (PDF, DOCX, or TXT), or click **Use sample resume**
-2. Paste the job description or a link to the posting, or click **Use sample job**
-3. Watch the agent work step by step: each step gets its own chat message, with animated dots while it runs and a short summary of what it found when it finishes (evidence checks, match score, changes made, review result)
-4. Download the result as **PDF**, **Word** or **Text**, or click **Preview tailored resume** to read it with the list of changes
+To use your own documents, copy `.env.example` to `.env` and set one of these:
 
-## CLI
+- `GOOGLE_API_KEY`: a key from [Google AI Studio](https://aistudio.google.com/apikey)
+- `MODEL_URL`: any server with OpenAI's chat format and tool calling, such as llama.cpp, so documents stay on your computer
 
-```bash
-# Resume + job description file
-resume-agent examples/sample_resume.txt --job examples/sample_job.txt
-
-# Resume + job posting URL
-resume-agent examples/sample_resume.txt --job-url "https://example.com/jobs/123"
-
-# Or paste the posting inline
-resume-agent path/to/resume.docx --job-text "We are hiring a Senior Backend Engineer..."
-```
-
-Also:
+From the command line:
 
 ```bash
-python -m resume_agent examples/sample_resume.txt --job examples/sample_job.txt
+doc-agent examples/proposal/source.txt --type proposal --request examples/proposal/request.txt
 ```
 
-Output: `resume_<role>.pdf`, `.docx` and `.txt` in the `output` folder.
+## Add a document type
 
-## Deploy on Render
+Add one `DocumentType` to `src/doc_agent/doctypes.py`. It sets the labels, the writer's instructions, and how strict the checks are. The page, command line, prompts and checks pick it up.
 
-To deploy your own instance:
+## Safety
 
-1. Push this repo to GitHub
-2. [Render Dashboard](https://dashboard.render.com) → **New** → **Blueprint** → connect repo  
-   (uses `render.yaml` in the repo root)
-3. Set **`GOOGLE_API_KEY`** in the service environment variables
-4. Deploy — Render runs:
-   ```bash
-   pip install -e .
-   streamlit run streamlit_app.py --server.port=$PORT --server.address=0.0.0.0
-   ```
-
-**Manual deploy (without Blueprint):**
-
-| Setting | Value |
-|---------|--------|
-| Runtime | Python 3 |
-| Build | `pip install -e .` |
-| Start | `streamlit run streamlit_app.py --server.port=$PORT --server.address=0.0.0.0 --server.headless=true` |
-| Env | `GOOGLE_API_KEY` = your Gemini key |
-
-Free tier sleeps after inactivity; first load may take ~30s.
-
-## Tool-calling research agent
-
-The first graph node is a ReAct subgraph:
-
-1. LLM decides which tools to call (`bind_tools`)
-2. `ToolNode` executes them
-3. Results return as `ToolMessage`s
-4. Loop until the model stops requesting tools
-
-| Tool | Purpose |
-|------|---------|
-| `parse_resume` | Extract text from PDF/DOCX/TXT |
-| `read_job_posting` | Return the pasted posting, or download and clean the linked page |
-| `evidence_check` | Heuristic claim-vs-resume support check |
-
-### Security
-
-- Tools are built per run and bound to one resume and one posting. The model can't pass a file path or URL, so instructions hidden in a posting can't make it read other files.
-- Links to private or local addresses are refused, including after a redirect.
-- Each visitor gets a separate upload folder. Folders older than 6 hours are deleted when a new visitor uploads or runs a job.
-
-## Supported resume formats
-
-| Format | Support |
-|--------|---------|
-| `.pdf` | Yes (`pymupdf`, falls back to `pypdf`) |
-| `.docx` | Yes (`python-docx`) |
-| `.txt` / `.md` | Yes |
-| `.doc` (legacy) | Convert to `.docx` or `.pdf` first |
-
-## Configuration
-
-| Variable | Purpose |
-|----------|---------|
-| `GOOGLE_API_KEY` | Required (Gemini / Google AI Studio key) |
-| `GEMINI_API_KEY` | Optional alias for the same key |
-| `GEMINI_MODEL` | Default `gemini-3.5-flash-lite` |
-| `DEMO_MODE` | `true` runs the sample demo with prepared answers |
-| `GEMINI_THINKING_LEVEL` | `minimal` (default), `low`, `medium`, or `high` |
-
-## Project layout
-
-```
-streamlit_app.py     # Chat UI (local + Render)
-render.yaml          # Render Blueprint
-src/resume_agent/
-  graph.py           # Outer StateGraph wiring
-  streaming.py       # Step-by-step runner + per-step feedback for the chat UI
-  research_agent.py  # Tool-calling ReAct subgraph
-  tools.py           # parse_resume, read_job_posting, evidence_check
-  guardrails.py      # Deterministic truth checks and keyword coverage
-  demo.py            # Prepared answers for demo mode
-  header.py          # Copies the name and contact lines
-  nodes.py           # research → analyze → gap → tailor → review → export
-  models.py          # structured LLM outputs
-  parsers/           # PDF / DOCX / text extraction
-  writers/           # PDF, Word and plain-text export
-  cli.py             # Typer CLI
-tests/               # Run without an API key
-```
+- The model can't choose a file or a link. Its tools only read the two inputs of that run.
+- Links to private addresses are refused, including after a redirect.
+- Each visitor's files go in a separate folder, deleted on **Start over** or after about six hours.
 
 ## Tests
 
@@ -183,16 +79,3 @@ tests/               # Run without an API key
 pip install -e ".[dev]"
 pytest
 ```
-
-A fake model stands in for Gemini, so the tests need no API key. They cover the full run, the chat UI, the truth checks and the link safety rules. GitHub Actions runs them on every push.
-
-## Notes
-
-- Best results when the source resume already has real overlap with the role.
-- Always review the tailored file before submitting — especially numbers and titles.
-- Keyword stuffing is intentionally discouraged by the quality-review node.
-- On a public Render deploy, consider rate limits or a demo-only mode to control API cost.
-
-## Licence
-
-[MIT](LICENSE)

@@ -3,15 +3,16 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "resume-agent"
-version = "0.2.0"
-description = "LangGraph agent that tailors resumes to job postings for better screening match"
+name = "document-adaptation-agent"
+version = "0.3.0"
+description = "LangGraph agent that adapts a document to a request without inventing facts"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "langgraph>=0.2.0,<2",
   "langchain>=0.3.0,<2",
   "langchain-google-genai>=4.0.0,<5",
+  "langchain-openai>=1.0.0,<2",
   "langchain-core>=0.3.0,<2",
   "pydantic>=2.0.0,<3",
   "pydantic-settings>=2.0.0,<3",
@@ -29,7 +30,7 @@ dependencies = [
 dev = ["pytest>=8.0.0"]
 
 [project.scripts]
-resume-agent = "resume_agent.cli:main"
+doc-agent = "doc_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

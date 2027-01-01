@@ -1,0 +1,5 @@
+From: Dana, Golden Crumb Bakery
+
+We have 4 bakeries and throw out too much. Nobody knows what is about to expire, and we find out that flour has run out when it is too late. Staff count everything on paper on Sundays, which takes hours.
+
+We need expiry tracking, low stock alerts and something staff can use on their phones. We also send ingredients between shops. One shop has bad internet, so offline mode would be important. We use QuickBooks for accounting. What would it cost us?

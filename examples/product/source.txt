@@ -1,0 +1,20 @@
+SHELFMATE: PRODUCT DETAILS
+
+Shelfmate is stock tracking software for small food businesses. It runs in a web browser on phones, tablets and computers.
+
+FEATURES
+- Count stock by scanning barcodes with a phone camera
+- Expiry dates on every batch, with a warning 3 days before
+- Low stock alerts by email
+- Separate stock for up to 10 locations, with transfers between them
+- Waste log that shows what was thrown away and why
+- Supplier order sheets you can print or email
+- Export to Excel and QuickBooks
+
+LIMITS
+- Needs an internet connection
+- Does not take payments or replace a till
+- The screens are in English only
+
+PRICE
+$45 a month for one location, and $20 a month for each extra location. There is a 30-day free trial. Setup help by video call is included.

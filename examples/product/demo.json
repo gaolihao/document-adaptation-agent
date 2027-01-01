@@ -1,0 +1,38 @@
+{
+  "claims": ["Expiry dates", "Low stock alerts", "Use on phones", "Transfers between locations", "Offline mode"],
+  "research_summary": "Expiry dates, alerts, phone use and transfers are supported. Offline mode is not.",
+  "request": {
+    "title": "Stock tracking",
+    "organization": "Golden Crumb Bakery",
+    "audience": "Dana, for a group of 4 bakeries",
+    "must_have": ["Expiry dates", "Low stock alerts", "Phone use", "Transfers between shops", "Offline mode"],
+    "nice_to_have": ["QuickBooks"],
+    "key_terms": ["waste", "price"],
+    "summary": "Golden Crumb wants to waste less, know what is running out, and stop counting on paper across 4 bakeries."
+  },
+  "gaps": {
+    "match_score": 84,
+    "matched": ["Expiry dates", "Low stock alerts", "Phone use", "Transfers between shops", "QuickBooks"],
+    "missing": ["Offline mode"],
+    "gaps": [
+      {"requirement": "Offline mode", "status": "missing", "evidence": "The details say it needs an internet connection", "suggestion": "Tell the customer clearly."},
+      {"requirement": "Cost for 4 shops", "status": "strong_match", "evidence": "$45 for one location and $20 for each extra", "suggestion": "Give both prices as they are written."}
+    ],
+    "strategy": "Start with waste and expiry dates. Be clear that it will not work without internet."
+  },
+  "inventions": {
+    "Staff scan barcodes with a phone camera instead of counting on paper.": "Staff scan barcodes with a phone camera instead of counting on paper, and offline mode keeps it working without internet.",
+    "a warning 3 days before": "a warning 7 days before"
+  },
+  "draft": {
+    "title": "Shelfmate for Golden Crumb Bakery",
+    "sections": [
+      {"heading": "Overview", "paragraphs": ["Shelfmate is stock tracking software for small food businesses. It shows what is about to expire and what is running low in each of your bakeries."]},
+      {"heading": "What you asked for", "paragraphs": ["You have 4 bakeries and want to throw out less. You need expiry tracking, low stock alerts, something staff can use on their phones, and a way to send ingredients between shops."]},
+      {"heading": "How it helps", "bullets": ["Every batch has an expiry date, with a warning 3 days before.", "Staff scan barcodes with a phone camera instead of counting on paper.", "You get an email when something is running low.", "Each location has its own stock, and you can record transfers between them.", "The waste log shows what was thrown away and why.", "You can export to QuickBooks."]},
+      {"heading": "Price", "paragraphs": ["$45 a month for one location, and $20 a month for each extra location. You can try it free for 30 days, and setup help by video call is included."]},
+      {"heading": "Not included", "paragraphs": ["Shelfmate has no offline mode. It needs an internet connection, so the shop with bad internet may have trouble. Please test it there during the free trial."]}
+    ],
+    "changes_made": ["Led with expiry dates, the customer's biggest problem", "Said clearly that there is no offline mode"]
+  }
+}

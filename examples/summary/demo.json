@@ -1,0 +1,37 @@
+{
+  "claims": ["lost sales", "customers saw an error", "approval from the finance lead", "customer data"],
+  "research_summary": "The report covers the cost, the fixes and the decision that is needed.",
+  "request": {
+    "title": "Executive summary of the checkout outage",
+    "organization": null,
+    "audience": "Executives who are not technical",
+    "must_have": ["Lost sales", "Prevention", "Decision needed"],
+    "nice_to_have": [],
+    "key_terms": ["cost", "approval"],
+    "max_words": 170,
+    "summary": "A short, plain summary for executives: what the outage cost, whether it can happen again, and what they need to decide."
+  },
+  "gaps": {
+    "match_score": 92,
+    "matched": ["Lost sales", "Decision needed"],
+    "missing": [],
+    "gaps": [
+      {"requirement": "Can it happen again?", "status": "partial_match", "evidence": "Two fixes are done and one is proposed", "suggestion": "Say what is fixed and what is not. Do not promise it cannot happen again."}
+    ],
+    "strategy": "Start with the cost and the decision. Explain the cause without technical terms."
+  },
+  "inventions": {
+    "We estimate $38,000 in lost sales.": "We estimate $83,000 in lost sales.",
+    "No customer data was lost and no cards were charged twice.": "Our partner Stripe confirmed that no customer data was lost and no cards were charged twice."
+  },
+  "draft": {
+    "title": "Checkout outage on 12 November 2026",
+    "sections": [
+      {"heading": "In short", "paragraphs": ["Customers could not pay for 27 minutes. We estimate $38,000 in lost sales. Two fixes are already in place, and a third needs your approval."]},
+      {"heading": "What happened", "paragraphs": ["An update to our ordering system locked the list of orders while it ran, so new orders could not be saved. Our tests missed it because they use a much smaller list of orders than the real one."], "bullets": ["1,140 customers saw an error when paying. 410 of them came back and ordered the same day.", "No customer data was lost and no cards were charged twice."]},
+      {"heading": "Can it happen again?", "paragraphs": ["This exact mistake is now blocked before release, and we are alerted after 2 minutes of checkout errors. Other large updates could still cause problems that our small tests miss."]},
+      {"heading": "What we need from you", "paragraphs": ["Please decide by 15 December 2026 whether to pay $1,300 a month for a full-size copy of the order system, so we can test releases properly."]}
+    ],
+    "changes_made": ["Put the cost and the decision first", "Replaced database terms with plain words", "Said what is still not fixed"]
+  }
+}

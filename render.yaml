@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: resume-tailoring-agent
+    name: document-adaptation-agent
     runtime: python
     plan: free
     buildCommand: pip install -e .

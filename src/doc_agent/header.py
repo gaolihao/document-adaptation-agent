@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import re
 
-from resume_agent.structure import detect_section
-
+_SECTIONS = set(
+    "professional summary|summary|profile|objective|skills|technical skills|core competencies|"
+    "technologies|experience|work experience|employment|work history|education|"
+    "academic background|projects|certifications|additional|awards|publications".split("|")
+)
 _MAX_LINES = 10
 _CONTACT = re.compile(
     r"@|https?://|www\.|linkedin|github|\.(?:com|dev|io|me)\b"
@@ -17,6 +20,10 @@ _CONTACT = re.compile(
     re.IGNORECASE,
 )
 _LOCATION = re.compile(r"^(?:[A-Z][A-Za-z.'-]*\s?)+,\s*(?:[A-Z][A-Za-z.]*\s?)+$")
+
+
+def _is_section(line: str) -> bool:
+    return re.sub(r"\s+", " ", line.strip("# ").lower().rstrip(":")) in _SECTIONS
 
 
 def _is_contact(line: str) -> bool:
@@ -28,7 +35,7 @@ def extract_header(resume_text: str) -> list[str]:
     lines = [line.strip() for line in resume_text.splitlines() if line.strip()]
     top: list[str] = []
     for line in lines[:_MAX_LINES]:
-        if detect_section(line.lstrip("# ")):
+        if _is_section(line):
             break
         top.append(line.lstrip("# "))
     if not top:

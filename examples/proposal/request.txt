@@ -1,0 +1,18 @@
+REQUEST FOR PROPOSALS: ONLINE BOOKING FOR MAPLE RIDGE CLINICS
+
+Maple Ridge Clinics runs 12 family health clinics in Nova Scotia and New Brunswick. Patients book by phone today, and about one in six appointments is missed. We want patients to book online and get reminders.
+
+We need:
+- Online booking that patients can use on a phone
+- Text message reminders
+- A connection to our existing patient records system
+- English and French
+- Patient data stored in Canada
+- Staff training at every clinic
+- ISO 27001 certification
+
+It would help to have:
+- Evening phone support
+- Experience with health clinics
+
+We would like the first clinic to be live within 4 months. Please describe your approach, similar work you have done, and the likely cost.
