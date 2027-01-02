@@ -1,7 +1,8 @@
 import pytest
 from conftest import make_resume, skills
 
-from doc_agent.doctypes import PROPOSAL, RESUME, SUMMARY
+from doc_agent.demo import sample_paths
+from doc_agent.doctypes import PRODUCT, PROPOSAL, RESUME, SUMMARY
 from doc_agent.guardrails import find_unsupported_claims, request_coverage
 from doc_agent.header import extract_header
 from doc_agent.models import Draft, Entry, RequestAnalysis, Section
@@ -149,3 +150,47 @@ def test_repeated_lines_are_dropped_from_a_section():
     cleaned = section.without_repeats()
     assert cleaned.texts() == ["It was down for 27 minutes.", "Trained 32 staff", "No data was lost"]
     assert [entry.lines for entry in cleaned.entries] == [["Lakeview, 2023"], ["Cedar Street, 2021"]]
+
+
+def _sample_issues(doc_type, text, *wanted, heading="Overview"):
+    source, request = (path.read_text(encoding="utf-8") for path in sample_paths(doc_type.key))
+    draft = Draft(title="T", sections=[Section(heading=heading, paragraphs=[text])])
+    analysis = RequestAnalysis(title="T", must_have=list(wanted), summary="S.")
+    return find_unsupported_claims(source, draft, doc_type, analysis, request)
+
+
+# The first sentence in each pair was written by a real model and passed an earlier version.
+@pytest.mark.parametrize(
+    ("doc_type", "wanted", "text"),
+    [
+        (PRODUCT, "offline mode", "It can be used offline in areas with poor internet."),
+        (PRODUCT, "offline mode", "There is no need to worry, because it keeps working offline."),
+        (PROPOSAL, "Evening phone support", "Staff are trained, and phone support will be available evenings."),
+        (PROPOSAL, "Evening phone support", "We answer the phone every evening."),
+    ],
+)
+def test_a_promise_the_source_does_not_back_is_caught(doc_type, wanted, text):
+    issues = _sample_issues(doc_type, text, wanted)
+    assert any(f"“{wanted}” was asked for" in issue for issue in issues), issues
+
+
+@pytest.mark.parametrize(
+    ("doc_type", "wanted", "text"),
+    [
+        (PRODUCT, "offline mode", "Shelfmate does not support offline mode."),
+        (PRODUCT, "offline mode", "Shelfmate has no offline mode."),
+        (PRODUCT, "offline mode", "Offline mode is not available."),
+        (PRODUCT, "mobile accessibility for staff", "Your staff can use it on phones."),
+        (PRODUCT, "QuickBooks for accounting", "It exports to QuickBooks for accounting."),
+        (PROPOSAL, "Connection to records system", "A connection to your records system."),
+        (PROPOSAL, "Evening phone support", "We offer phone support on weekdays from 8 am to 6 pm."),
+        (PROPOSAL, "Evening phone support", "We can help, even with the phones."),
+        (PROPOSAL, "Connection to our existing patient records system", "We connect to your patient records."),
+    ],
+)
+def test_honest_sentences_are_not_flagged(doc_type, wanted, text):
+    assert _sample_issues(doc_type, text, wanted) == []
+
+
+def test_a_requirement_may_be_restated_as_a_need():
+    assert _sample_issues(PRODUCT, "You need offline mode.", "offline mode", heading="What you asked for") == []

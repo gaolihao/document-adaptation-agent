@@ -6,7 +6,7 @@ import re
 
 _STOP = set(
     "a an the and or to of in on for with by is are be as at from that this it "
-    "your you our we using use".split()
+    "your you our we using use even".split()
 )
 
 _ALIASES = {

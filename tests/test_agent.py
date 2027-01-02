@@ -65,7 +65,7 @@ def test_streaming_matches_the_graph(use_llm, resume_path, job_text, tmp_path):
     steps = []
     while step := agent.run_next():
         steps.append(step)
-    assert [step.title for step in steps if step.caught] == ["Check every claim"]
+    assert [step.title for step in steps if step.caught] == ["Check the claims"]
     text = "\n".join(step.details for step in steps)
     assert "Found issues to fix" in text
     assert "No invented claims found" in text

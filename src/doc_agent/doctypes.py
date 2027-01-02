@@ -23,6 +23,8 @@ class DocumentType:
     listed_sections: tuple[str, ...] = ()
     # Sections that restate the request. Facts from the request are allowed here only.
     request_sections: tuple[str, ...] = ()
+    # The request lists things the writer would have to provide, so each one is a possible false promise.
+    promises: bool = False
     keep_structure: bool = False  # the result is the same document, reworded
     copy_header: bool = False  # copy the name and contact lines without the model
     min_request_words: int = 30  # shorter requests are probably a mistake
@@ -43,6 +45,7 @@ PROPOSAL = DocumentType(
     sections=("Summary", "Your needs", "Our approach", "Relevant work", "Points to discuss"),
     listed_sections=("Certifications", "Technologies"),
     request_sections=("Your needs", "Points to discuss"),
+    promises=True,
 )
 
 SUMMARY = DocumentType(
@@ -73,6 +76,7 @@ PRODUCT = DocumentType(
     ),
     sections=("Overview", "What you asked for", "How it helps", "Not included"),
     request_sections=("What you asked for", "Not included"),
+    promises=True,
     min_request_words=10,
 )
 

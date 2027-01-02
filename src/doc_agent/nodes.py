@@ -113,7 +113,9 @@ def review_quality(state: AgentState) -> dict:
     result = _ask(
         QualityReview,
         f"You are a strict reviewer. Approve the {doc.result_label} only if it answers the "
-        f"{doc.request_label}, reads well, and every claim is in the {doc.source_label}.\n\n"
+        f"{doc.request_label}, reads well, and every claim is in the {doc.source_label}. "
+        f"Something the {doc.request_label} asks for is not evidence that it is offered: look for it in "
+        f"the {doc.source_label}, including its limits.\n\n"
         f"{_rules(doc)}",
         (doc.source_label.capitalize(), state["source_text"]),
         ("Evidence checks", state.get("evidence_notes") or "None"),

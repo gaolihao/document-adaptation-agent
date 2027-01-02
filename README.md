@@ -1,6 +1,6 @@
 # Document Adaptation Agent
 
-Give it a document and a request. It writes a version that fits the request, then checks every claim against your original, to catch anything made up.
+Give it a document and a request. It writes a version that fits the request, then checks it against your original to catch made-up claims.
 
 **[Open the live demo](https://document-adaptation-agent.streamlit.app/)** (free, no sign-in). If it is asleep, click the button to wake it.
 
@@ -33,6 +33,7 @@ flowchart TD
 ### What the code checks
 
 - Numbers and names that are not in the source
+- Promises of something the request asks for that the source does not mention, such as "works offline" or "evening support" (proposals and product overviews)
 - Requirements copied from the request as if the source supported them
 - Headings of roles or past projects that don't match the source
 - Word limits given in the request
@@ -41,7 +42,7 @@ Facts from the request are allowed only in sections that restate it, such as "Yo
 
 ### What it can miss
 
-The checks compare words, not meaning. They can miss an exaggeration, a true number used for the wrong thing, or a made-up name at the start of a sentence. They can also flag harmless words. **Always read the result.**
+The checks compare words, not meaning. They can miss an exaggeration, a promise worded differently from the request, a true number used for the wrong thing, or a made-up name at the start of a sentence. They can also flag harmless words. **Always read the result.**
 
 ## Run it
 

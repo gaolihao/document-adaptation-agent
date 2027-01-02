@@ -113,7 +113,7 @@ class StepwiseAgent:
             "analyze_request": "Work out what was asked for",
             "analyze_gaps": f"Compare it with the {doc.source_label}",
             "write_draft": "Write it again" if again else f"Write the {doc.result_label}",
-            "review_quality": "Check every claim",
+            "review_quality": "Check the claims",
             "export_document": "Make the files",
         }.get(self._next or "")
 

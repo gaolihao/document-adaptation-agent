@@ -40,9 +40,9 @@ BAND = """
 <div class="band">
   <nav><strong>Document Adaptation Agent</strong>
   <a href="https://github.com/gaolihao/document-adaptation-agent" target="_blank">Code on GitHub</a></nav>
-  <h1>Tailored documents, with every claim checked</h1>
-  <p>Give the agent a document and a request. It writes a version that fits, then checks each
-  claim against your original before you get the file.</p>
+  <h1>Tailored documents, checked against your original</h1>
+  <p>Give the agent a document and a request. It writes a version that fits, then checks its
+  numbers, names and promises against your original. Read it before you use it.</p>
 </div>
 """
 

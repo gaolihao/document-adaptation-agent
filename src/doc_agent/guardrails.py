@@ -57,6 +57,64 @@ def _names(text: str) -> list[str]:
     return found
 
 
+# Words for the customer's own people. They say who a feature is for, not what it is.
+_PEOPLE = stems("staff team people user customer client patient guest member student employee")
+
+# "We do not offer X", "there is no X", "X is not available".
+_DENIED_BEFORE = re.compile(
+    r"(?:\b(?:no|lacks?)(?:\s+\w+){0,2}"
+    r"|(?:\b(?:not|cannot|never)|n['’]t)\s+(?:yet\s+|currently\s+)?"
+    r"(?:support|include|offer|have|provide|work|run|cover|show|mention|list|hold|available)\w*(?:\s+\w+){0,3})"
+    r"\s*$",
+    re.IGNORECASE,
+)
+_DENIED_AFTER = re.compile(
+    r"^(?:\s+\w+){0,3}?\s+(?:(?:is|are)(?:\s+not|n['’]t)|not)\s+(?:yet\s+|currently\s+)?"
+    r"(?:available|supported|included|offered|provided|possible|covered)",
+    re.IGNORECASE,
+)
+
+
+_ABOUT_THEM = re.compile(r"we (?:already |currently |now )?(?:use|have|run|are)\b", re.IGNORECASE)
+
+
+def _sentences(text: str) -> list[str]:
+    return [part for part in re.split(r"(?<=[.!?;])\s+|\n", text) if part.strip()]
+
+
+def _promised(wanted: set[str], texts: list[str]) -> str | None:
+    """The first of these words that the text uses without denying it."""
+    for sentence in (s for text in texts for s in _sentences(text)):
+        for found in re.finditer(r"[A-Za-z0-9][\w+#]*", sentence):
+            if not stems(found.group()) & wanted:
+                continue
+            before, after = sentence[: found.start()], sentence[found.end() :]
+            if not _DENIED_BEFORE.search(before) and not _DENIED_AFTER.search(after):
+                return found.group()
+    return None
+
+
+def _unbacked_words(requirement: str, source: set[str], request_text: str) -> set[str]:
+    """Words of a requirement that the source never uses, such as 'evening' in
+    'evening phone support'. Using one of them promises something the source does not show."""
+    named, asked = stems(specific(requirement)), stems(request_text)
+    missing = {
+        word
+        for word in (named & asked) - source - _PEOPLE
+        # 'connection' is backed by 'connecting'
+        if not any(len(known) >= 5 and word.startswith(known) for known in source)
+    }
+    if named <= asked and not named & source:
+        return missing  # nothing about it is in the source
+    # Otherwise a word is probably about the customer if they keep using it, such as 'clinics',
+    # or use it to describe themselves, as in 'We use QuickBooks for accounting'.
+    sentences = _sentences(request_text)
+    about_them = stems(" ".join(s for s in sentences if _ABOUT_THEM.match(s.strip())))
+    return {
+        word for word in missing - about_them if sum(word in stems(s) for s in sentences) < 2
+    }
+
+
 def _in(heading: str, names: tuple[str, ...]) -> bool:
     return heading.strip().lower() in {name.lower() for name in names}
 
@@ -79,7 +137,7 @@ def find_unsupported_claims(
         restates = _in(section.heading, doc_type.request_sections)
         allowed = f"{source_text}\n{request_text}" if restates else source_text
         issues.extend(
-            _check_section(section, allowed, doc_type, None if restates else request, addressed)
+            _check_section(section, allowed, doc_type, None if restates else request, addressed, request_text)
         )
     if request and request.max_words and draft.word_count() > request.max_words:
         # Trust the limit only if the request really contains that number.
@@ -94,6 +152,7 @@ def _check_section(
     doc_type: DocumentType,
     request: RequestAnalysis | None,
     addressed: set[str],
+    request_text: str,
 ) -> list[str]:
     source, numbers, where = stems(allowed), _source_numbers(allowed), doc_type.source_label
     issues: list[str] = []
@@ -120,12 +179,23 @@ def _check_section(
     for requirement in [*request.must_have, *request.nice_to_have] if request else []:
         for part in _parts(requirement):
             named = stems(specific(part))
-            if named and named <= written and not named & source:
+            denied = doc_type.promises and not _promised(named, section.texts())
+            if named and named <= written and not named & source and not denied:
                 issues.append(
                     f"{section.heading}: “{part}” comes from the {doc_type.request_label}, "
                     f"not the {where}."
                 )
                 reported |= named
+                continue
+            if not doc_type.promises:
+                continue
+            word = _promised(_unbacked_words(part, source, request_text) - addressed, section.texts())
+            if word and not stems(word) & reported:
+                issues.append(
+                    f"{section.heading}: “{part}” was asked for, but “{word}” "
+                    f"is not in the {where}."
+                )
+                reported |= stems(word)
 
     for name in (name for text in section.texts() for name in _names(text)):
         unknown = stems(specific(name)) - source - addressed - reported
