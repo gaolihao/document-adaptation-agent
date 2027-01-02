@@ -38,7 +38,7 @@ DOWNLOADS = {
 
 BAND = """
 <div class="band">
-  <nav><strong>Document Adaptation Agent</strong>
+  <nav><strong>Document Editing Agent</strong>
   <a href="https://github.com/gaolihao/document-adaptation-agent" target="_blank">Code on GitHub</a></nav>
   <h1>Tailored documents, checked against your original</h1>
   <p>Give the agent a document and a request. It writes a version that fits, then checks its
@@ -383,7 +383,7 @@ def _run_step() -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="Document Adaptation Agent", page_icon=":material/fact_check:", layout="wide"
+        page_title="Document Editing Agent", page_icon=":material/fact_check:", layout="wide"
     )
     st.html(f"<style>{STYLE_FILE.read_text(encoding='utf-8')}</style>")
     _init_session()

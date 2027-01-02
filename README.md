@@ -1,4 +1,4 @@
-# Document Adaptation Agent
+# Document Editing Agent with Claim Checking
 
 Give it a document and a request. It writes a version that fits the request, then checks it against your original to catch made-up claims.
 
