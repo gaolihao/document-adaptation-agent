@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from doc_agent.textmatch import stems
 
 
 class RequestAnalysis(BaseModel):
@@ -43,6 +46,37 @@ class GapAnalysis(BaseModel):
     strategy: str = Field(description="Overall plan for the new document")
 
 
+# Helper verbs change nothing about what a line says. "Not" and "no" do, so they stay.
+_HELPERS = {"was", "were", "has", "have", "had", "also"}
+_ABBREVIATION = re.compile(r"\b(?:inc|ltd|co|corp|llc|jr|sr)\.$", re.IGNORECASE)
+
+
+def _is_sentence(line: str) -> bool:
+    line = line.strip()
+    return line.endswith((".", "!", "?")) and len(line.split()) >= 6 and not _ABBREVIATION.search(line)
+
+
+def _key(line: str) -> str:
+    return " ".join(line.lower().split()).rstrip(".")
+
+
+def _fresh(lines: list[str], said: list[str]) -> list[str]:
+    """Drop lines that repeat an earlier line, or only repeat part of an earlier sentence."""
+    keys = {_key(line) for line in said}
+    sentences = [stems(s) for line in said for s in re.split(r"(?<=[.!?])\s+", line)]
+    kept = []
+    for line in lines:
+        facts = stems(line) - _HELPERS
+        # Short lines, such as skills, are only dropped when they are exactly the same.
+        repeated = len(facts) >= 4 and any(facts <= sentence for sentence in sentences)
+        if not _key(line) or _key(line) in keys or repeated:
+            continue
+        kept.append(line)
+        keys.add(_key(line))
+        sentences += [stems(s) for s in re.split(r"(?<=[.!?])\s+", line)]
+    return kept
+
+
 class Entry(BaseModel):
     """A block with its own heading lines, such as a role or a past project."""
 
@@ -56,24 +90,37 @@ class Section(BaseModel):
     entries: list[Entry] = Field(default_factory=list)
     bullets: list[str] = Field(default_factory=list, description="Plain list items, with no leading dash")
 
-    def without_repeats(self) -> Section:
-        """Small models sometimes give the same lines as paragraphs, entries and bullets."""
-        seen: set[str] = set()
+    def tidied(self) -> Section:
+        """Undo two habits of small models: saying one thing as a paragraph, a heading and a
+        bullet, and putting whole sentences where an entry's heading lines belong."""
+        paragraphs = list(self.paragraphs)
+        merged: dict[tuple[str, ...], list[str]] = {}  # entries, by their heading lines
+        loose: list[str] = []
+        for entry in self.entries:
+            lines = [line for line in entry.lines if not _is_sentence(line)]
+            # A moved sentence is still checked, as ordinary text.
+            paragraphs += [line for line in entry.lines if _is_sentence(line)]
+            own = _fresh(entry.bullets, [])
+            # Without details of its own, a heading has to say something new.
+            lines = _fresh(lines, own if own else paragraphs)
+            if lines:
+                merged.setdefault(tuple(lines), []).extend(own)
+            else:
+                loose += own
 
-        def fresh(lines: list[str]) -> list[str]:
-            kept = []
-            for line in lines:
-                key = " ".join(line.lower().split()).rstrip(".")
-                if key and key not in seen:
-                    seen.add(key)
-                    kept.append(line)
-            return kept
-
-        paragraphs = fresh(self.paragraphs)
-        entries = [Entry(lines=e.lines, bullets=fresh(e.bullets)) for e in self.entries]
-        # An entry with no details left only repeats its heading.
-        entries = [e for e, old in zip(entries, self.entries) if e.bullets or (not old.bullets and fresh(e.lines))]
-        return Section(heading=self.heading, paragraphs=paragraphs, entries=entries, bullets=fresh(self.bullets))
+        paragraphs = _fresh(paragraphs, [])
+        entries = []
+        for lines, bullets in merged.items():
+            kept = _fresh(bullets, paragraphs)
+            if kept or not bullets:
+                entries.append(Entry(lines=list(lines), bullets=kept))
+        said = [*paragraphs, *(text for e in entries for text in [*e.lines, *e.bullets])]
+        return Section(
+            heading=self.heading,
+            paragraphs=paragraphs,
+            entries=entries,
+            bullets=_fresh([*loose, *self.bullets], said),
+        )
 
     def texts(self) -> list[str]:
         """All body text, without the entry headings."""

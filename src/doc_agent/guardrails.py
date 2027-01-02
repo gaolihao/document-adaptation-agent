@@ -164,8 +164,15 @@ def _check_section(
             if value not in numbers:
                 issues.append(f"{section.heading}: the number {number} is not in the {where}.")
 
+    body = section.texts()
+    known, needed = source, 0.75
+    if not doc_type.named_entries:
+        # A topic only has to be about something in the source or the request. It is then read
+        # together with its first detail, so "Offline mode: Supported" counts as a promise.
+        known, needed = source | stems(request_text), 0.01
+        body += [f"{line} {' '.join(e.bullets[:1])}" for e in section.entries for line in e.lines]
     for line in headings:
-        if words(line) and match_terms(line, source)[1] < 0.75:
+        if words(line) and match_terms(line, known)[1] < needed:
             issues.append(f"{section.heading}: “{line}” does not match anything in the {where}.")
 
     if _in(section.heading, doc_type.listed_sections):
@@ -175,11 +182,11 @@ def _check_section(
                 issues.append(f"{section.heading}: “{part}” is not in the {where}.")
         return issues
 
-    written = stems(" ".join(section.texts()))
+    written = stems(" ".join(body))
     for requirement in [*request.must_have, *request.nice_to_have] if request else []:
         for part in _parts(requirement):
             named = stems(specific(part))
-            denied = doc_type.promises and not _promised(named, section.texts())
+            denied = doc_type.promises and not _promised(named, body)
             if named and named <= written and not named & source and not denied:
                 issues.append(
                     f"{section.heading}: “{part}” comes from the {doc_type.request_label}, "
@@ -189,7 +196,7 @@ def _check_section(
                 continue
             if not doc_type.promises:
                 continue
-            word = _promised(_unbacked_words(part, source, request_text) - addressed, section.texts())
+            word = _promised(_unbacked_words(part, source, request_text) - addressed, body)
             if word and not stems(word) & reported:
                 issues.append(
                     f"{section.heading}: “{part}” was asked for, but “{word}” "
@@ -197,7 +204,7 @@ def _check_section(
                 )
                 reported |= stems(word)
 
-    for name in (name for text in section.texts() for name in _names(text)):
+    for name in (name for text in body for name in _names(text)):
         unknown = stems(specific(name)) - source - addressed - reported
         if unknown:
             issues.append(f"{section.heading}: the name “{name}” is not in the {where}.")

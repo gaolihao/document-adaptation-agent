@@ -147,7 +147,7 @@ def test_repeated_lines_are_dropped_from_a_section():
         ],
         bullets=["it was down for 27 minutes", "No data was lost"],
     )
-    cleaned = section.without_repeats()
+    cleaned = section.tidied()
     assert cleaned.texts() == ["It was down for 27 minutes.", "Trained 32 staff", "No data was lost"]
     assert [entry.lines for entry in cleaned.entries] == [["Lakeview, 2023"], ["Cedar Street, 2021"]]
 
@@ -194,3 +194,85 @@ def test_honest_sentences_are_not_flagged(doc_type, wanted, text):
 
 def test_a_requirement_may_be_restated_as_a_need():
     assert _sample_issues(PRODUCT, "You need offline mode.", "offline mode", heading="What you asked for") == []
+
+
+# The next three sections were written by a real model.
+def test_an_honest_sentence_used_as_a_heading_is_moved_and_not_flagged():
+    honest = "The product does not support offline mode."
+    section = Section(
+        heading="Not included",
+        paragraphs=[f"{honest} It also does not explicitly describe inventory synchronization between locations."],
+        entries=[Entry(lines=[honest], bullets=["It does not explicitly describe inventory synchronization between locations."])],
+    ).tidied()
+    assert section.entries == [] and section.bullets == []
+    source, request = (path.read_text(encoding="utf-8") for path in sample_paths("product"))
+    wanted = RequestAnalysis(title="T", must_have=["offline mode"], summary="S.")
+    assert find_unsupported_claims(source, Draft(title="T", sections=[section]), PRODUCT, wanted, request) == []
+
+
+def test_results_written_as_both_headings_and_bullets_appear_once():
+    results = ["Replaced phone booking with online booking in 9 weeks", "Trained 32 front desk staff"]
+    title = "Lakeview Physiotherapy, 5 clinics, 2023"
+    section = Section(heading="Relevant work", entries=[Entry(lines=[title, *results], bullets=results)])
+    assert section.tidied().entries == [Entry(lines=[title], bullets=results)]
+    split = [Entry(lines=[title], bullets=[result]) for result in results]
+    assert Section(heading="Relevant work", entries=split).tidied().entries == [Entry(lines=[title], bullets=results)]
+
+
+def test_a_line_that_repeats_part_of_a_sentence_is_dropped():
+    section = Section(
+        heading="In short",
+        paragraphs=["A database index build locked the table, causing checkout to be unavailable for 27 minutes."],
+        entries=[Entry(lines=["checkout was unavailable for 27 minutes"])],
+        bullets=["Checkout was not unavailable for 27 minutes", "No customer data was lost"],
+    ).tidied()
+    assert section.entries == []
+    assert section.bullets == ["Checkout was not unavailable for 27 minutes", "No customer data was lost"]
+
+
+def test_tidying_keeps_real_headings_and_short_items():
+    section = Section(
+        heading="Experience",
+        paragraphs=["Worked in Boston at Helio Health as a software engineer."],
+        entries=[
+            Entry(lines=["Software Engineer, Helio Health, Boston"], bullets=["Built scheduling services"]),
+            Entry(lines=["Senior Software Engineer at Northwind Traders Inc."], bullets=["Built scheduling services"]),
+        ],
+        bullets=["React Native", "React"],
+    )
+    assert section.tidied() == section
+
+
+def test_a_made_up_sentence_is_still_caught_after_it_is_moved():
+    draft = Draft(title="T", sections=[
+        Section(heading="Our approach", entries=[Entry(lines=["We have built booking software for 90 clinics at Globex."])]).tidied()
+    ])
+    issues = find_unsupported_claims(PROFILE, draft, PROPOSAL, WANTED, "We need booking software.")
+    assert any("90" in issue for issue in issues) and any("Globex" in issue for issue in issues)
+
+
+def _topic_issues(heading, topic, detail):
+    source, request = (path.read_text(encoding="utf-8") for path in sample_paths("product"))
+    draft = Draft(title="T", sections=[Section(heading=heading, entries=[Entry(lines=[topic], bullets=[detail])])])
+    wanted = RequestAnalysis(title="T", must_have=["offline mode"], summary="S.")
+    return find_unsupported_claims(source, draft, PRODUCT, wanted, request)
+
+
+def test_topics_used_as_headings_are_not_flagged():
+    # Written by a real model, and flagged by an earlier version.
+    assert _topic_issues("How it helps", "Phone usage", "Runs in a web browser on phones") == []
+    assert _topic_issues("How it helps", "Integration with QuickBooks", "Export to QuickBooks") == []
+    assert _topic_issues("What you asked for", "Inter-shop ingredient sharing", "Transfers between locations") == []
+    assert _topic_issues("How it helps", "Offline mode", "Not supported") == []
+
+
+def test_a_false_topic_is_still_caught():
+    assert _topic_issues("How it helps", "Offline mode", "Supported")
+    assert _topic_issues("How it helps", "Payroll", "Supported")
+    assert _topic_issues("How it helps", "Used by 900 shops", "Supported")
+
+
+def test_a_list_of_the_headings_is_dropped():
+    entries = [Entry(lines=["Phone usage"], bullets=["Runs in a web browser"])]
+    section = Section(heading="How it helps", entries=entries, bullets=["Phone usage"])
+    assert section.tidied() == Section(heading="How it helps", entries=entries)

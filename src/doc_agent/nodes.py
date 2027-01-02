@@ -95,11 +95,11 @@ def write_draft(state: AgentState) -> dict:
         Draft,
         f"{doc.instructions}{sections}Leave out a section if there is nothing true to put in it. "
         "Say each thing once. Within a section, use paragraphs or bullets for a fact, never both. "
-        "Use entries only for roles or past projects."
+        "Use entries only for roles or past projects. Entry lines are short headings, never sentences."
         f"\n\n{_rules(doc)}",
         *parts,
     )
-    result = result.model_copy(update={"sections": [s.without_repeats() for s in result.sections]})
+    result = result.model_copy(update={"sections": [s.tidied() for s in result.sections]})
     return {
         "draft": result,
         "rejected_drafts": rejected,

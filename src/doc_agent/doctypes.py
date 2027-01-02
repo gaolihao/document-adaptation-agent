@@ -25,6 +25,9 @@ class DocumentType:
     request_sections: tuple[str, ...] = ()
     # The request lists things the writer would have to provide, so each one is a possible false promise.
     promises: bool = False
+    # Entries are real roles or past projects, so their headings must match the source.
+    # Otherwise a heading is only a topic, such as "Phone use".
+    named_entries: bool = True
     keep_structure: bool = False  # the result is the same document, reworded
     copy_header: bool = False  # copy the name and contact lines without the model
     min_request_words: int = 30  # shorter requests are probably a mistake
@@ -60,6 +63,7 @@ SUMMARY = DocumentType(
         "as the report gives it. Do not calculate new figures."
     ),
     sections=("In short", "What happened", "What we need from you"),
+    named_entries=False,
     min_request_words=5,
 )
 
@@ -77,6 +81,7 @@ PRODUCT = DocumentType(
     sections=("Overview", "What you asked for", "How it helps", "Not included"),
     request_sections=("What you asked for", "Not included"),
     promises=True,
+    named_entries=False,
     min_request_words=10,
 )
 
